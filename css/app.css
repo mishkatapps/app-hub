@@ -77,5 +77,6 @@ nav.tabs~section:first-of-type,nav.tabs+section{margin-top:20px}
 .guide{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px}.guide p{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:8px}
 .warn.first{margin:0 0 24px}
 dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{width:20px;min-height:20px;height:20px;accent-color:var(--pri)}
+.up{color:var(--ok);font-size:14px}.checks{margin-top:14px;justify-content:space-between}
 @media(max-width:640px){.top .who{display:none}.app{grid-template-columns:48px minmax(0,1fr)}.app .quick{grid-column:1/-1;justify-content:flex-start}.src{grid-template-columns:minmax(0,1fr)}dialog .two{grid-template-columns:1fr}main{padding-top:18px}.app,.src{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

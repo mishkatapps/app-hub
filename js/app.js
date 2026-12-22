@@ -38,7 +38,7 @@
   };
 
   const root = document.getElementById('root');
-  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], showDone: false, q: '', status: '' };
+  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], checks: [], checking: false, showDone: false, q: '', status: '' };
   let sb;
 
   /* ---------- أدوات ---------- */
@@ -81,6 +81,37 @@
   const score = t => (late(t) ? 0 : 4) + (t.priority === 'urgent' ? 0 : t.priority === 'normal' ? 1 : 2) + (t.kind === 'bug' ? 0 : 0.5);
   const byUrgency = (a, b) => score(a) - score(b) || (a.due_on || '9').localeCompare(b.due_on || '9');
   const norm = s => String(s || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+
+  /* ---------- فحص الروابط ---------- */
+  // النتيجة تخص الرابط الذي فُحص؛ إن عُدّل المصدر ننتظر فحصًا جديدًا
+  const checkOf = s => state.checks.find(c => c.source_id === s.id && c.url === s.url && c.checked_at);
+  // فشل واحد قد يكون عابرًا، لذلك لا نعتبره عطلًا إلا بعد فشل ثانٍ
+  const isDown = s => { const c = s.kind !== 'github' && checkOf(s); return !!c && c.ok === false && c.fails >= 2; };
+  const lastEdit = id => srcOf(id).map(checkOf).map(c => c && c.last_commit_at).filter(Boolean).sort().pop();
+  const why = c => (c.status ? `الخطأ ${c.status}` : 'لا يستجيب');
+  function checkLine(s) {
+    const c = checkOf(s);
+    if (!c) return null;
+    if (s.kind === 'github') {
+      if (c.last_commit_at) return h('div', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(c.last_commit_at), c.last_commit && [' · ', h('bdi', {}, c.last_commit)], c.status === 404 && ' · المستودع لم يعد متاحًا للعامة');
+      return h('div', { class: 'mut' }, c.status === 404 ? 'تاريخ آخر تعديل غير متاح لأن المستودع خاص.' : 'تعذرت معرفة آخر تعديل.');
+    }
+    if (c.ok) return h('div', { class: 'up' }, 'الرابط يعمل');
+    return isDown(s) ? h('div', { class: 'over' }, `الرابط متعطل منذ ${fmtDate(c.down_since)} · ${why(c)}`) : h('div', { class: 'miss' }, `لم يفتح في آخر فحص · ${why(c)}`);
+  }
+  async function runChecks() {
+    if (state.checking) return;
+    state.checking = true; render();
+    let msg;
+    try {
+      let left = await q(sb.rpc('hub_check', { start: true }));
+      for (let i = 0; left > 0 && i < 15; i++) { await new Promise(r => setTimeout(r, 2500)); left = await q(sb.rpc('hub_check', { start: false })); }
+      state.checks = await q(sb.from('hub_checks').select('*'));
+      const bad = state.sources.filter(s => { const c = s.kind !== 'github' && checkOf(s); return c && c.ok === false; }).length;
+      msg = left > 0 ? 'لم يكتمل الفحص بعد. أعد المحاولة بعد دقائق.' : bad ? `انتهى الفحص. روابط لم تفتح: ${bad}` : 'انتهى الفحص، وكل الروابط تعمل.';
+    } catch (e) { msg = errText(e); }
+    state.checking = false; render(); toast(msg);
+  }
 
   // روابط جوجل تُفتح بالحساب المسجل مع المصدر
   function openUrl(s) {
@@ -361,19 +392,23 @@
       list.replaceChildren(...(shown.length ? shown.map(appRow) : [h('div', { class: 'empty' }, state.apps.length ? 'لا توجد نتائج مطابقة.' : 'لا توجد تطبيقات بعد. ابدأ بإضافة أول تطبيق.')]));
     };
     fill();
-    const alerts = state.tasks.filter(hot).sort(byUrgency);
+    const appName = id => (state.apps.find(a => a.id === id) || {}).name;
+    const down = state.sources.filter(s => isDown(s) && (state.apps.find(a => a.id === s.app_id) || {}).status !== 'stopped');
+    const alerts = state.tasks.filter(hot).sort(byUrgency), checked = state.checks.map(c => c.checked_at).filter(Boolean).sort().pop();
     return shell(
-      alerts.length > 0 && h('div', { class: 'warn first' }, h('h2', {}, `يحتاج انتباهك (${alerts.length})`), h('ul', {}, alerts.slice(0, 4).map(t => h('li', {}, h('a', { href: `#/app/${t.app_id}/work` }, t.title),
-        h('span', { class: 'mut' }, [(state.apps.find(a => a.id === t.app_id) || {}).name, TKIND[t.kind], late(t) ? 'متأخرة' : t.priority === 'urgent' && 'عاجلة'].filter(Boolean).join(' · '))))), alerts.length > 4 && h('a', { href: '#/tasks' }, 'عرض الكل')),
+      alerts.length + down.length > 0 && h('div', { class: 'warn first' }, h('h2', {}, `يحتاج انتباهك (${alerts.length + down.length})`), h('ul', {}, down.map(s => h('li', {}, h('a', { href: `#/app/${s.app_id}` }, kindLabel(s.kind) + ' لا يفتح'), h('span', { class: 'mut' }, [appName(s.app_id), 'منذ ' + fmtDate(checkOf(s).down_since)].join(' · ')))), alerts.slice(0, 4).map(t => h('li', {}, h('a', { href: `#/app/${t.app_id}/work` }, t.title),
+        h('span', { class: 'mut' }, [appName(t.app_id), TKIND[t.kind], late(t) ? 'متأخرة' : t.priority === 'urgent' && 'عاجلة'].filter(Boolean).join(' · '))))), alerts.length > 4 && h('a', { href: '#/tasks' }, 'عرض الكل')),
       h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
       h('div', { class: 'filters' }, h('input', { type: 'search', value: state.q, placeholder: 'ابحث بالاسم أو المستودع أو الحساب', 'aria-label': 'بحث', oninput: e => { state.q = e.target.value; fill(); } })),
-      filters, list);
+      filters, list,
+      h('div', { class: 'row checks' }, h('span', { class: 'mut' }, checked ? 'آخر فحص للروابط: ' + new Date(checked).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }) : 'لم تُفحص الروابط بعد.'),
+        h('button', { class: 'btn sm', disabled: state.checking, onclick: runChecks }, state.checking ? 'جارٍ الفحص…' : 'افحص الآن')));
   }
   function appRow(a) {
-    const m = missing(a).length, src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length;
+    const m = missing(a).length, src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id);
     return h('div', { class: 'app' }, icon(a),
       h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name),
-        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), m > 0 && h('span', { class: 'miss' }, `ناقص: ${m}`))),
+        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), m > 0 && h('span', { class: 'miss' }, `ناقص: ${m}`))),
       h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = src.find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); })));
   }
 
@@ -413,7 +448,7 @@
       tab === 'sources' && h('section', {}, h('div', { class: 'sh' }, h('h2', {}, 'المصادر'), h('button', { class: 'btn', onclick: () => editSource(a) }, 'إضافة مصدر')),
         h('div', { class: 'list' }, src.length ? src.map(s => h('div', { class: 'src' },
           h('div', { class: 'grow' }, h('div', { class: 'k' }, kindLabel(s.kind)), h('div', { class: 't' }, h('bdi', {}, s.title)),
-            s.url && h('div', { class: 'u' }, s.url), s.account && h('div', { class: 'mut' }, 'الحساب: ', h('bdi', {}, s.account)), s.notes && h('p', { class: 'mut' }, s.notes)),
+            s.url && h('div', { class: 'u' }, s.url), s.account && h('div', { class: 'mut' }, 'الحساب: ', h('bdi', {}, s.account)), checkLine(s), s.notes && h('p', { class: 'mut' }, s.notes)),
           h('div', { class: 'row' }, isWeb(s.url) && link(s, 'فتح', 'btn sm pri'),
             s.url && h('button', { class: 'btn sm', onclick: () => navigator.clipboard.writeText(s.url).then(() => toast('تم نسخ الرابط'), () => toast('تعذر النسخ')) }, 'نسخ'),
             h('button', { class: 'btn sm', onclick: () => editSource(a, s) }, 'تعديل'),
@@ -453,8 +488,8 @@
     root.replaceChildren(h('p', { class: 'boot' }, 'جارٍ التحميل…'));
     try {
       if (!(await q(sb.rpc('is_app_owner')))) { await sb.auth.signOut({ scope: 'local' }); return login(`الحساب ${user.email || ''} غير مصرح له بالدخول.`); }
-      const [apps, sources, shots, tasks, changes, guides] = await Promise.all(['hub_apps', 'hub_sources', 'hub_shots', 'hub_tasks', 'hub_changes', 'hub_guides'].map(t => q(sb.from(t).select('*').order('created_at'))));
-      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides }); sortApps(); render();
+      const [apps, sources, shots, tasks, changes, guides, checks] = await Promise.all(['hub_apps', 'hub_sources', 'hub_shots', 'hub_tasks', 'hub_changes', 'hub_guides'].map(t => q(sb.from(t).select('*').order('created_at'))).concat(q(sb.from('hub_checks').select('*'))));
+      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides, checks }); sortApps(); render();
     } catch (e) {
       root.replaceChildren(h('div', { class: 'empty' }, h('p', {}, errText(e)), h('button', { class: 'btn', onclick: () => load(user) }, 'إعادة المحاولة')));
     }
