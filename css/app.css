@@ -64,5 +64,18 @@ dialog form{padding:22px;display:grid;gap:14px}dialog label{display:grid;gap:4px
 dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}dialog .hint{font-size:13px;color:var(--mut)}
 dialog.view{width:min(1100px,calc(100vw - 24px))}dialog.view img{display:block;max-width:100%;max-height:78dvh;margin:auto}dialog.view .row{padding:12px 16px}
 #toast{position:fixed;bottom:20px;inset-inline:20px;margin:auto;width:fit-content;max-width:calc(100% - 40px);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 18px;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
+nav.tabs{display:flex;gap:4px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav.tabs a{padding:10px 14px;color:var(--mut);text-decoration:none;font-weight:600;white-space:nowrap;border-bottom:3px solid transparent}
+nav.tabs a:hover{color:var(--ink)}nav.tabs a[aria-current]{color:var(--pri);border-color:var(--pri)}nav.tabs :focus-visible{outline-offset:-3px}nav.tabs b,.top .nav b{margin-inline-start:6px}
+nav.tabs~section:first-of-type,nav.tabs+section{margin-top:20px}
+.top a.nav{margin:0;font-size:15px;font-weight:600;gap:0;padding:6px 4px;white-space:nowrap}.top .nav b{color:var(--gold)}
+.over{color:var(--bad);font-size:14px;font-weight:600}
+.tags{gap:8px;font-size:14px}.tag{font-size:13px;font-weight:600;padding:1px 9px;border-radius:6px;background:var(--soft);color:var(--mut)}
+.tag.bug,.tag.urgent{color:var(--bad)}.tag.doing{color:var(--dev)}
+.task.done .t{text-decoration:line-through;font-weight:400}
+.old{margin-top:18px}.old summary{cursor:pointer;padding:8px 0;color:var(--mut)}
+.guide{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px}.guide p{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:8px}
+.warn.first{margin:0 0 24px}
+dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{width:20px;min-height:20px;height:20px;accent-color:var(--pri)}
 @media(max-width:640px){.top .who{display:none}.app{grid-template-columns:48px minmax(0,1fr)}.app .quick{grid-column:1/-1;justify-content:flex-start}.src{grid-template-columns:minmax(0,1fr)}dialog .two{grid-template-columns:1fr}main{padding-top:18px}.app,.src{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
