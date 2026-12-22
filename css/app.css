@@ -78,5 +78,8 @@ nav.tabs~section:first-of-type,nav.tabs+section{margin-top:20px}
 .warn.first{margin:0 0 24px}
 dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{width:20px;min-height:20px;height:20px;accent-color:var(--pri)}
 .up{color:var(--ok);font-size:14px}.checks{margin-top:14px;justify-content:space-between}
+.prog{display:flex;align-items:center;gap:14px;margin-bottom:8px;font-weight:600}.prog progress{flex:1;max-width:420px;height:10px;accent-color:var(--pri)}
+.phase{margin-top:22px}.phase h3{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}.phase h3 .mut{font-weight:400}
+.step.done .t{font-weight:400;color:var(--mut)}.step.next{background:var(--soft)}.step.next .k{color:var(--pri);font-weight:600}.tpl{margin-top:20px}
 @media(max-width:640px){.top .who{display:none}.app{grid-template-columns:48px minmax(0,1fr)}.app .quick{grid-column:1/-1;justify-content:flex-start}.src{grid-template-columns:minmax(0,1fr)}dialog .two{grid-template-columns:1fr}main{padding-top:18px}.app,.src{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

@@ -27,7 +27,7 @@
   const TKIND = { bug: 'عطل', task: 'مهمة' };
   const TSTAT = { open: 'مفتوحة', doing: 'جارٍ العمل', done: 'منتهية' };
   const SECTIONS = ['النشر', 'النسخ الاحتياطي', 'الاستعادة', 'الإعداد من الصفر', 'مشاكل معروفة'];
-  const TABS = { sources: 'المصادر', work: 'المهام والأعطال', log: 'سجل التعديلات', guide: 'دليل التشغيل', shots: 'لقطات الشاشة' };
+  const TABS = { sources: 'المصادر', plan: 'خطوات الإنشاء', work: 'المهام والأعطال', log: 'سجل التعديلات', guide: 'دليل التشغيل', shots: 'لقطات الشاشة' };
   const CHECKS = {
     github: { text: 'مستودع الكود غير مسجل', add: 'github', ok: s => s.some(x => x.kind === 'github') },
     live: { text: 'رابط التشغيل أو التحميل غير مسجل', add: 'live', ok: s => s.some(x => ['live', 'download', 'store'].includes(x.kind)) },
@@ -38,7 +38,7 @@
   };
 
   const root = document.getElementById('root');
-  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], checks: [], checking: false, showDone: false, q: '', status: '' };
+  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], steps: [], checks: [], checking: false, showDone: false, q: '', status: '' };
   let sb;
 
   /* ---------- أدوات ---------- */
@@ -155,10 +155,11 @@
   const blank = v => (String(v || '').trim() || null);
 
   function editApp(a) {
+    const plan = h('input', { type: 'checkbox', name: 'plan', class: 'cb', checked: true });
     dialog(a ? 'تعديل بيانات التطبيق' : 'إضافة تطبيق', [
       field('اسم التطبيق', input('name', a && a.name, { required: true, maxlength: 120 })),
       h('div', { class: 'two' },
-        field('الحالة', select('status', a ? a.status : 'dev', STATUS)),
+        field('الحالة', select('status', a ? a.status : 'idea', STATUS)),
         field('الإصدار', input('version', a && a.version, { maxlength: 40, class: 'ltr', placeholder: '1.0.0' }))),
       h('div', { class: 'two' },
         field('الاسم بالإنجليزية', input('name_en', a && a.name_en, { maxlength: 120, class: 'ltr' })),
@@ -167,11 +168,15 @@
       field('الوصف', area('description', a && a.description, { maxlength: 2000 })),
       field('رابط الأيقونة', input('icon_url', a && a.icon_url, { type: 'url', pattern: 'https://.*', class: 'ltr', placeholder: 'https://' }), 'اختياري. رابط صورة يبدأ بـ https'),
       field('ملاحظات', area('notes', a && a.notes, { maxlength: 10000 }), 'لا تكتب كلمات مرور أو مفاتيح سرية. اكتب مكان حفظها فقط.'),
-    ], async v => {
+      !a && stepsOf(null).length > 0 && h('label', { class: 'check' }, plan, 'أضف خطوات الإنشاء من القالب'),
+    ], async ({ plan: withPlan, ...v }) => {
       const rec = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)]));
       if (!rec.name) throw { userText: 'اكتب اسم التطبيق.' };
       if (a) Object.assign(a, await q(sb.from('hub_apps').update(rec).eq('id', a.id).select().single()));
-      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); location.hash = '#/app/' + n.id; }
+      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); sortApps(); location.hash = `#/app/${n.id}${withPlan ? '/plan' : ''}`;
+        // التطبيق حُفظ بالفعل: فشل الخطوات لا يعيد إنشاءه
+        if (withPlan) { try { await addPlan(n); } catch (e) { render(); return toast('حُفظ التطبيق، لكن لم تُضف الخطوات. أضفها من «خطوات الإنشاء».'); } }
+      }
       sortApps(); render(); toast('تم الحفظ');
     });
   }
@@ -212,7 +217,7 @@
       await removeFiles(shotsOf(a.id).map(s => s.path));
       await q(sb.from('hub_apps').delete().eq('id', a.id));
       state.apps = state.apps.filter(x => x !== a);
-      for (const l of ['sources', 'shots', 'tasks', 'changes', 'guides']) state[l] = state[l].filter(x => x.app_id !== a.id);
+      for (const l of ['sources', 'shots', 'tasks', 'changes', 'guides', 'steps']) state[l] = state[l].filter(x => x.app_id !== a.id);
       location.hash = '#/';
     });
   }
@@ -327,6 +332,88 @@
     return shell(h('h1', {}, 'الصيانة'), bar, list);
   }
 
+  /* ---------- خطوات الإنشاء ---------- */
+  // app_id فارغ يعني خطوة في القالب
+  const stepsOf = id => state.steps.filter(x => x.app_id === id).sort((a, b) => a.position - b.position);
+  const autoOk = (a, x) => !!x.auto && CHECKS[x.auto].ok(srcOf(a.id), shotsOf(a.id), a);
+  const stepOpen = (a, x) => x.status === 'open' && !autoOk(a, x);
+  const phasesOf = list => [...new Set(list.map(x => x.phase))].map(p => [p, list.filter(x => x.phase === p)]);
+  async function addPlan(a) {
+    const rows = stepsOf(null).map(({ phase, title, details, auto, position }) => ({ app_id: a.id, phase, title, details, auto, position }));
+    state.steps.push(...await q(sb.from('hub_steps').insert(rows).select()));
+  }
+  function editStep(app, x, phase) {
+    const list = stepsOf(app ? app.id : null);
+    dialog(x ? 'تعديل الخطوة' : 'إضافة خطوة', [
+      field('الخطوة', input('title', x && x.title, { required: true, maxlength: 200 })),
+      field('المرحلة', input('phase', x ? x.phase : phase, { required: true, maxlength: 60, list: 'phases' }), 'اختر مرحلة موجودة أو اكتب مرحلة جديدة.'),
+      h('datalist', { id: 'phases' }, phasesOf(list).map(([p]) => h('option', { value: p }))),
+      field('التوضيح', area('details', x && x.details, { maxlength: 4000 })),
+    ], async v => {
+      if (!blank(v.title) || !blank(v.phase)) throw { userText: 'اكتب الخطوة والمرحلة.' };
+      const rec = { title: blank(v.title), phase: blank(v.phase), details: blank(v.details) };
+      if (!x || x.phase !== rec.phase) {
+        const same = list.filter(y => y !== x && y.phase === rec.phase), all = same.length ? same : list;
+        rec.position = all.length ? all[all.length - 1].position + (same.length ? 0.01 : 10) : 10;
+      }
+      await put('steps', app || { id: null }, x, rec);
+      render(); toast('تم الحفظ');
+    });
+  }
+  async function act(btn, run, msg) {
+    btn.disabled = true;
+    try { await run(); render(); if (msg) toast(msg); } catch (e) { toast(errText(e)); btn.disabled = false; }
+  }
+  // نص جاهز يُلصق في محادثة جديدة لبدء العمل على التطبيق
+  function brief(a) {
+    const steps = stepsOf(a.id), left = steps.filter(x => stepOpen(a, x)), src = srcOf(a.id);
+    return [`أريد العمل على تطبيق «${a.name}»${a.name_en ? ` (${a.name_en})` : ''}.`, a.description && `الوصف: ${a.description}`, a.version && `الإصدار الحالي: ${a.version}`, a.notes && `ملاحظات: ${a.notes}`,
+      src.length && 'المصادر:\n' + src.map(s => `- ${kindLabel(s.kind)}: ${[s.title, s.url].filter(Boolean).join(' — ')}`).join('\n'),
+      left.length && 'الخطوات الباقية بالترتيب:\n' + left.map(x => `- [${x.phase}] ${x.title}${x.details ? `: ${x.details}` : ''}`).join('\n'),
+      'ابدأ بأول خطوة باقية، واشرح لي بالعربية البسيطة، ولا تطلب مني كلمات سر في المحادثة.'].filter(Boolean).join('\n\n');
+  }
+  function planTab(a) {
+    const list = stepsOf(a.id), left = list.filter(x => stepOpen(a, x)), next = left[0];
+    if (!list.length) return [h('div', { class: 'sh' }, h('h2', {}, 'خطوات الإنشاء')), h('div', { class: 'list' }, h('div', { class: 'empty' }, h('p', {}, 'لا توجد خطوات لهذا التطبيق.'),
+      stepsOf(null).length > 0 && h('button', { class: 'btn', onclick: e => act(e.target, () => addPlan(a), 'تمت إضافة الخطوات') }, 'إضافة الخطوات من القالب')))];
+    const set = (x, status) => e => act(e.target, () => put('steps', null, x, { status }));
+    return [h('div', { class: 'sh' }, h('h2', {}, 'خطوات الإنشاء'), h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => navigator.clipboard.writeText(brief(a)).then(() => toast('تم النسخ. الصق النص في محادثة جديدة مع Claude.'), () => toast('تعذر النسخ')) }, 'نسخ ملخص لـ Claude'),
+        h('button', { class: 'btn', onclick: () => editStep(a, null, next && next.phase) }, 'إضافة خطوة'))),
+      h('div', { class: 'prog' }, h('progress', { value: list.length - left.length, max: list.length, 'aria-label': 'نسبة الإنجاز' }), h('span', {}, left.length ? `${list.length - left.length} من ${list.length}` : 'اكتملت كل الخطوات')),
+      phasesOf(list).map(([p, xs]) => h('div', { class: 'phase' }, h('h3', {}, p, h('span', { class: 'mut' }, `${xs.filter(x => !stepOpen(a, x)).length} من ${xs.length}`)),
+        h('div', { class: 'list' }, xs.map(x => {
+          const auto = x.status === 'open' && autoOk(a, x), open = stepOpen(a, x), ck = x.auto && CHECKS[x.auto];
+          return h('div', { class: 'src step' + (open ? '' : ' done') + (x === next ? ' next' : '') },
+            h('div', { class: 'grow' }, x === next && h('div', { class: 'k' }, 'الخطوة التالية'), h('div', { class: 't' }, x.title),
+              !open && h('div', { class: x.status === 'skipped' ? 'mut' : 'up' }, auto ? 'تمت تلقائيًا، لأن البيان مسجل' : x.status === 'skipped' ? 'لا ينطبق' : 'تمت: ' + fmtDate(x.done_at)),
+              open && x.details && h('p', { class: 'mut' }, x.details)),
+            h('div', { class: 'row' },
+              open && ck && ck.add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, ck.add) }, 'تسجيل'),
+              open && ck && ck.tab && h('a', { class: 'btn sm', href: `#/app/${a.id}/${ck.tab}` }, 'فتح'),
+              open && h('button', { class: 'btn sm' + (x === next ? ' pri' : ''), onclick: set(x, 'done') }, 'تمت'),
+              open && h('button', { class: 'btn sm', onclick: set(x, 'skipped') }, 'لا ينطبق'),
+              x.status !== 'open' && h('button', { class: 'btn sm', onclick: set(x, 'open') }, 'تراجع'),
+              h('button', { class: 'btn sm', onclick: () => editStep(a, x) }, 'تعديل'),
+              h('button', { class: 'btn sm bad', onclick: () => drop1('steps', x, `حذف «${x.title}»؟`) }, 'حذف')));
+        })))),
+      h('p', { class: 'mut tpl' }, 'هذه نسخة خاصة بهذا التطبيق. ', h('a', { href: '#/template' }, 'تعديل القالب للتطبيقات القادمة'))];
+  }
+  function templateView() {
+    const list = stepsOf(null);
+    const swap = (x, y) => e => act(e.target, async () => { const [p, o] = [x.position, y.position]; await put('steps', null, x, { position: o }); await put('steps', null, y, { position: p }); });
+    return shell(h('a', { class: 'back', href: '#/' }, '→ كل التطبيقات'),
+      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'قالب التطبيق الجديد'), h('button', { class: 'btn pri', onclick: () => editStep(null, null, list.length ? list[list.length - 1].phase : '') }, 'إضافة خطوة')),
+      h('p', { class: 'mut' }, 'تُنسخ هذه الخطوات إلى كل تطبيق جديد. التعديل هنا لا يغيّر التطبيقات الموجودة.'),
+      list.length ? phasesOf(list).map(([p, xs]) => h('div', { class: 'phase' }, h('h3', {}, p), h('div', { class: 'list' }, xs.map((x, i) => h('div', { class: 'src' },
+        h('div', { class: 'grow' }, h('div', { class: 't' }, x.title), x.details && h('p', { class: 'mut' }, x.details), x.auto && h('div', { class: 'mut' }, 'تكتمل تلقائيًا عند تسجيل البيان.')),
+        h('div', { class: 'row' },
+          i > 0 && h('button', { class: 'btn sm', 'aria-label': 'رفع: ' + x.title, onclick: swap(x, xs[i - 1]) }, '↑'),
+          i < xs.length - 1 && h('button', { class: 'btn sm', 'aria-label': 'خفض: ' + x.title, onclick: swap(x, xs[i + 1]) }, '↓'),
+          h('button', { class: 'btn sm', onclick: () => editStep(null, x) }, 'تعديل'),
+          h('button', { class: 'btn sm bad', onclick: () => drop1('steps', x, `حذف «${x.title}» من القالب؟`) }, 'حذف'))))))) : h('div', { class: 'list' }, h('div', { class: 'empty' }, 'القالب فارغ.')));
+  }
+
   /* ---------- الصور ---------- */
   let uploading = false;
   async function upload(app, files, category) {
@@ -398,17 +485,17 @@
     return shell(
       alerts.length + down.length > 0 && h('div', { class: 'warn first' }, h('h2', {}, `يحتاج انتباهك (${alerts.length + down.length})`), h('ul', {}, down.map(s => h('li', {}, h('a', { href: `#/app/${s.app_id}` }, kindLabel(s.kind) + ' لا يفتح'), h('span', { class: 'mut' }, [appName(s.app_id), 'منذ ' + fmtDate(checkOf(s).down_since)].join(' · ')))), alerts.slice(0, 4).map(t => h('li', {}, h('a', { href: `#/app/${t.app_id}/work` }, t.title),
         h('span', { class: 'mut' }, [appName(t.app_id), TKIND[t.kind], late(t) ? 'متأخرة' : t.priority === 'urgent' && 'عاجلة'].filter(Boolean).join(' · '))))), alerts.length > 4 && h('a', { href: '#/tasks' }, 'عرض الكل')),
-      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
+      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('a', { class: 'btn', href: '#/template' }, 'قالب الخطوات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
       h('div', { class: 'filters' }, h('input', { type: 'search', value: state.q, placeholder: 'ابحث بالاسم أو المستودع أو الحساب', 'aria-label': 'بحث', oninput: e => { state.q = e.target.value; fill(); } })),
       filters, list,
       h('div', { class: 'row checks' }, h('span', { class: 'mut' }, checked ? 'آخر فحص للروابط: ' + new Date(checked).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }) : 'لم تُفحص الروابط بعد.'),
         h('button', { class: 'btn sm', disabled: state.checking, onclick: runChecks }, state.checking ? 'جارٍ الفحص…' : 'افحص الآن')));
   }
   function appRow(a) {
-    const m = missing(a).length, src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id);
+    const m = missing(a).length, src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
     return h('div', { class: 'app' }, icon(a),
       h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name),
-        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), m > 0 && h('span', { class: 'miss' }, `ناقص: ${m}`))),
+        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), m > 0 && h('span', { class: 'miss' }, `ناقص: ${m}`))),
       h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = src.find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); })));
   }
 
@@ -430,7 +517,7 @@
     if (tab === 'shots') sign(shots).then(fillShots).catch(e => toast(errText(e)));
     // اللصق يعمل من أي تبويب ثم ينتقل إلى الصور
     pasteTarget = async files => { await upload(a, files, tab === 'shots' ? cat.value : 'app'); if (tab !== 'shots' && location.hash.startsWith('#/app/' + a.id)) location.hash = `#/app/${a.id}/shots`; };
-    const count = { sources: src.length, work: of('tasks', a.id).filter(isOpen).length, log: of('changes', a.id).length, guide: of('guides', a.id).length, shots: shots.length };
+    const count = { sources: src.length, plan: stepsOf(a.id).filter(x => stepOpen(a, x)).length, work: of('tasks', a.id).filter(isOpen).length, log: of('changes', a.id).length, guide: of('guides', a.id).length, shots: shots.length };
 
     return shell(
       h('a', { class: 'back', href: '#/' }, '→ كل التطبيقات'),
@@ -439,12 +526,12 @@
           h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, 'الإصدار ', h('bdi', {}, a.version))),
           a.description && h('p', {}, a.description)),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
-      miss.length > 0 && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
+      miss.length > 0 && !(tab === 'plan' && stepsOf(a.id).length) && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
         h('span', { class: 'row' }, CHECKS[k].add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, CHECKS[k].add) }, 'إضافة'),
           CHECKS[k].tab && CHECKS[k].tab !== tab && h('a', { class: 'btn sm', href: `#/app/${a.id}/${CHECKS[k].tab}` }, 'إضافة'),
           h('button', { class: 'btn sm', onclick: async e => { e.target.disabled = true; try { Object.assign(a, await q(sb.from('hub_apps').update({ not_needed: [...a.not_needed, k] }).eq('id', a.id).select().single())); render(); } catch (x) { toast(errText(x)); e.target.disabled = false; } } }, 'لا ينطبق')))))),
       h('nav', { class: 'tabs', 'aria-label': 'أقسام التطبيق' }, Object.entries(TABS).map(([k, l]) => h('a', { href: `#/app/${a.id}/${k}`, 'aria-current': k === tab ? 'page' : null }, l, count[k] > 0 && h('b', {}, count[k])))),
-      tab === 'work' && h('section', {}, workTab(a)), tab === 'log' && h('section', {}, logTab(a)), tab === 'guide' && h('section', {}, guideTab(a)),
+      tab === 'plan' && h('section', {}, planTab(a)), tab === 'work' && h('section', {}, workTab(a)), tab === 'log' && h('section', {}, logTab(a)), tab === 'guide' && h('section', {}, guideTab(a)),
       tab === 'sources' && h('section', {}, h('div', { class: 'sh' }, h('h2', {}, 'المصادر'), h('button', { class: 'btn', onclick: () => editSource(a) }, 'إضافة مصدر')),
         h('div', { class: 'list' }, src.length ? src.map(s => h('div', { class: 'src' },
           h('div', { class: 'grow' }, h('div', { class: 'k' }, kindLabel(s.kind)), h('div', { class: 't' }, h('bdi', {}, s.title)),
@@ -471,7 +558,7 @@
     const m = location.hash.match(/^#\/app\/([\w-]+)(?:\/(\w+))?$/), a = m && state.apps.find(x => x.id === m[1]);
     document.title = (a ? a.name + ' — ' : '') + 'مركز إدارة التطبيقات';
     const tab = m && m[2] && Object.hasOwn(TABS, m[2]) ? m[2] : 'sources';
-    root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
+    root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : location.hash === '#/template' ? templateView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
   }
   function login(msg) {
     root.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'icons/icon.svg', alt: '' }), h('h1', {}, 'مركز إدارة التطبيقات'),
@@ -488,8 +575,8 @@
     root.replaceChildren(h('p', { class: 'boot' }, 'جارٍ التحميل…'));
     try {
       if (!(await q(sb.rpc('is_app_owner')))) { await sb.auth.signOut({ scope: 'local' }); return login(`الحساب ${user.email || ''} غير مصرح له بالدخول.`); }
-      const [apps, sources, shots, tasks, changes, guides, checks] = await Promise.all(['hub_apps', 'hub_sources', 'hub_shots', 'hub_tasks', 'hub_changes', 'hub_guides'].map(t => q(sb.from(t).select('*').order('created_at'))).concat(q(sb.from('hub_checks').select('*'))));
-      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides, checks }); sortApps(); render();
+      const [apps, sources, shots, tasks, changes, guides, steps, checks] = await Promise.all(['hub_apps', 'hub_sources', 'hub_shots', 'hub_tasks', 'hub_changes', 'hub_guides', 'hub_steps'].map(t => q(sb.from(t).select('*').order('created_at'))).concat(q(sb.from('hub_checks').select('*'))));
+      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides, steps, checks }); sortApps(); render();
     } catch (e) {
       root.replaceChildren(h('div', { class: 'empty' }, h('p', {}, errText(e)), h('button', { class: 'btn', onclick: () => load(user) }, 'إعادة المحاولة')));
     }
