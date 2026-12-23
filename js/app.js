@@ -29,12 +29,12 @@
   const SECTIONS = ['النشر', 'النسخ الاحتياطي', 'الاستعادة', 'الإعداد من الصفر', 'مشاكل معروفة'];
   const TABS = { sources: 'المصادر', plan: 'خطوات الإنشاء', work: 'المهام والأعطال', log: 'سجل التعديلات', guide: 'دليل التشغيل', shots: 'لقطات الشاشة' };
   const CHECKS = {
-    github: { text: 'مستودع الكود غير مسجل', add: 'github', ok: s => s.some(x => x.kind === 'github') },
-    live: { text: 'رابط التشغيل أو التحميل غير مسجل', add: 'live', ok: s => s.some(x => ['live', 'download', 'store'].includes(x.kind)) },
-    database: { text: 'مكان قاعدة البيانات غير مسجل', add: 'database', ok: s => s.some(x => ['database', 'sheet'].includes(x.kind)) },
-    account: { text: 'الحساب المرتبط غير مسجل', ok: s => s.some(x => x.account) },
-    guide: { text: 'دليل التشغيل فارغ', tab: 'guide', ok: (s, shots, a) => state.guides.some(g => g.app_id === a.id) },
-    shots: { text: 'لا توجد لقطات شاشة', tab: 'shots', ok: (s, shots) => shots.length > 0 },
+    github: { short: 'مستودع الكود', text: 'مستودع الكود غير مسجل', add: 'github', ok: s => s.some(x => x.kind === 'github') },
+    live: { short: 'رابط التشغيل', text: 'رابط التشغيل أو التحميل غير مسجل', add: 'live', ok: s => s.some(x => ['live', 'download', 'store'].includes(x.kind)) },
+    database: { short: 'مكان قاعدة البيانات', text: 'مكان قاعدة البيانات غير مسجل', add: 'database', ok: s => s.some(x => ['database', 'sheet'].includes(x.kind)) },
+    account: { short: 'الحساب المرتبط', text: 'الحساب المرتبط غير مسجل', ok: s => s.some(x => x.account) },
+    guide: { short: 'دليل التشغيل', text: 'دليل التشغيل فارغ', tab: 'guide', ok: (s, shots, a) => state.guides.some(g => g.app_id === a.id) },
+    shots: { short: 'لقطات الشاشة', text: 'لا توجد لقطات شاشة', tab: 'shots', ok: (s, shots) => shots.length > 0 },
   };
 
   const root = document.getElementById('root');
@@ -492,10 +492,10 @@
         h('button', { class: 'btn sm', disabled: state.checking, onclick: runChecks }, state.checking ? 'جارٍ الفحص…' : 'افحص الآن')));
   }
   function appRow(a) {
-    const m = missing(a).length, src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
+    const miss = missing(a), src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
     return h('div', { class: 'app' }, icon(a),
       h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name),
-        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), m > 0 && h('span', { class: 'miss' }, `ناقص: ${m}`))),
+        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')))),
       h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = src.find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); })));
   }
 
