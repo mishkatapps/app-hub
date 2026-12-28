@@ -509,9 +509,10 @@
   /* ---------- مشاركة رابط التطبيق وفيديو الشرح ---------- */
   // فيديوهات منشورة على موقع مشكاة: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
   const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q'], [/فرحة/, 't81nlTPsJI8']];
-  // صفحات التحميل على موقع مشكاة: [اسم التطبيق، مصدر مسجل له، الصفحة]. رابط التحميل المسجل في المركز له الأولوية
+  // صفحات التحميل المنشورة (على موقع مشكاة ما لم يُكتب الرابط كاملًا): [اسم التطبيق، مصدر مسجل له، الصفحة]. رابط التحميل المسجل في المركز له الأولوية
   const PAGES = [[/المصحف/, /\/Quran-app\b/i, 'quran.html'], [/روض الذكر/, /\/rawd-azkar\b/i, 'rawd.html'], [/ثيمات/, /\/mishkat-live-themes\b/i, 'themes.html'],
-    [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html']];
+    [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html'],
+    [/الريسيفر/, /\/receiver-hub\b/i, 'https://receiver-hub.mohammad-elshennawy.workers.dev/']];
   // تطبيقات ويب تُثبَّت من رابط التشغيل نفسه، فلا تحتاج إلى صفحة تحميل
   const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control)(\/|$)/i;
   const SHARE = {
@@ -524,7 +525,7 @@
     const pick = (...kinds) => { for (const k of kinds) { const s = src.find(x => x.kind === k && isWeb(x.url)); if (s) return { url: s.url, src: s }; } };
     if (what === 'app') {
       const page = PAGES.find(([n, u]) => n.test(a.name) || src.some(x => ['live', 'github'].includes(x.kind) && u.test(x.url || '')));
-      return pick('download', 'store') || (page ? { url: 'https://mishkatapps.github.io/' + page[2] } : pick('live')) || null;
+      return pick('download', 'store') || (page ? { url: new URL(page[2], 'https://mishkatapps.github.io/').href } : pick('live')) || null;
     }
     const own = pick('video'); if (own) return own;
     const known = VIDEOS.find(([n]) => n.test(a.name));
