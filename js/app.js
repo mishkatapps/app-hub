@@ -527,6 +527,7 @@
     [/حساباتي|حسابات البنك|الحسابات البنكية/, /\/(mishkat-bank-accounts|hesabaty-visa-launcher)\b/i, 'must'],
     [/بوابة الترفيه/, /mishkatapps\.github\.io\/fun\b/i, 'must', 'ثم موافقة الإدارة على طلب الدخول.'],
     [/فرحة|(^|\s)وادي(\s|$)/, /vga-games(\.github\.io)?\/animals\b/i, 'part', 'لفتح كل الحيوانات والاشتراك.'],
+    [/VGA/i, /vga-games\.github\.io\/?$/i, 'must', 'مرة واحدة، والدخول مشترك مع «وادي».'],
     [/(^|\s)هدف(\s|$)/, /\/hadaf-app\b/i, 'part', 'لحفظ الفرق والإعدادات بين الأجهزة.'],
     [/(ا|أ)?ستوديو مشكاة/, /\/mishkat-studio\b/i, 'part'],
   ];
