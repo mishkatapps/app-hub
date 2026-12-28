@@ -480,9 +480,10 @@
         return words.every(w => hay.includes(w));
       });
       const need = hit.filter(a => missing(a).length);
-      const opts = [['', 'الكل', hit.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, hit.filter(a => a.status === k).length]).filter(o => o[2] || o[0] === state.status), ['!', 'بيانات ناقصة', need.length]];
+      const opts = [['', 'الكل', hit.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, hit.filter(a => a.status === k).length]).filter(o => o[2] || o[0] === state.status), ['!', 'بيانات ناقصة', need.length],
+        ...[['?app', 'رابط التحميل للمراجعة'], ['?video', 'بلا فيديو']].map(([k, l]) => [k, l, hit.filter(a => review(a, k.slice(1))).length]).filter(o => o[2] || o[0] === state.status)];
       filters.replaceChildren(...opts.map(([k, l, n]) => h('button', { class: 'chip', 'aria-pressed': String(state.status === k), onclick: () => { state.status = k; fill(); } }, l, h('b', {}, n))));
-      const shown = state.status === '!' ? need : hit.filter(a => !state.status || a.status === state.status);
+      const shown = state.status === '!' ? need : state.status[0] === '?' ? hit.filter(a => review(a, state.status.slice(1))) : hit.filter(a => !state.status || a.status === state.status);
       const cards = state.view === 'cards' && shown.length > 0;
       views.replaceChildren(...[['list', 'قائمة'], ['cards', 'كروت']].map(([k, l]) => h('button', { 'aria-pressed': String(state.view === k), onclick: () => { state.view = k; remember('view', k); fill(); } }, h('span', { class: 'vi v-' + k, 'aria-hidden': 'true' }), l)));
       list.className = cards ? 'cards' : 'list';
@@ -508,6 +509,11 @@
   /* ---------- مشاركة رابط التطبيق وفيديو الشرح ---------- */
   // فيديوهات منشورة على موقع مشكاة: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
   const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q'], [/فرحة/, 't81nlTPsJI8']];
+  // صفحات التحميل على موقع مشكاة: [اسم التطبيق، مصدر مسجل له، الصفحة]. رابط التحميل المسجل في المركز له الأولوية
+  const PAGES = [[/المصحف/, /\/Quran-app\b/i, 'quran.html'], [/روض الذكر/, /\/rawd-azkar\b/i, 'rawd.html'], [/ثيمات/, /\/mishkat-live-themes\b/i, 'themes.html'],
+    [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html']];
+  // تطبيقات ويب تُثبَّت من رابط التشغيل نفسه، فلا تحتاج إلى صفحة تحميل
+  const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control)(\/|$)/i;
   const SHARE = {
     app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => `تطبيق «${a.name}»` },
     video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح تطبيق «${a.name}»` },
@@ -515,10 +521,18 @@
   // رابط التحميل أولًا، ثم المتجر، ثم رابط التشغيل
   function shareOf(a, what) {
     const src = srcOf(a.id);
-    for (const k of what === 'app' ? ['download', 'store', 'live'] : ['video']) { const s = src.find(x => x.kind === k && isWeb(x.url)); if (s) return { url: s.url, src: s }; }
-    const known = what === 'video' && VIDEOS.find(([n]) => n.test(a.name));
+    const pick = (...kinds) => { for (const k of kinds) { const s = src.find(x => x.kind === k && isWeb(x.url)); if (s) return { url: s.url, src: s }; } };
+    if (what === 'app') {
+      const page = PAGES.find(([n, u]) => n.test(a.name) || src.some(x => ['live', 'github'].includes(x.kind) && u.test(x.url || '')));
+      return pick('download', 'store') || (page ? { url: 'https://mishkatapps.github.io/' + page[2] } : pick('live')) || null;
+    }
+    const own = pick('video'); if (own) return own;
+    const known = VIDEOS.find(([n]) => n.test(a.name));
     return known ? { url: 'https://youtu.be/' + known[1] } : null;
   }
+  // يحتاج مراجعة: لا رابط، أو رابط تشغيل لم يُؤكَّد أنه رابط التحميل. الأفكار والتطبيقات المتوقفة لا تُحسب
+  const unsure = it => !!(it && it.src && it.src.kind === 'live' && !WEB_APPS.test(it.url));
+  const review = (a, what) => { const it = shareOf(a, what); return !['idea', 'stopped'].includes(a.status) && (!it || (what === 'app' && unsure(it))); };
   function youtube(url) {
     let u; try { u = new URL(url); } catch { return null; }
     const host = u.hostname.replace(/^(www|m)\./, '');
@@ -549,7 +563,8 @@
     const send = () => navigator.share({ title: a.name, text, url: it.url }).then(close, e => { if (e.name !== 'AbortError') toast('تعذرت المشاركة. استخدم «نسخ الرابط».'); });
     const d = h('dialog', { 'aria-label': w.head }, h('div', { class: 'sharebox' }, h('h2', {}, w.head), h('p', {}, a.name),
       h('a', { class: 'url', href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.url),
-      what === 'app' && it.src.kind === 'live' && h('p', { class: 'mut' }, 'هذا رابط التشغيل، لأن رابط التحميل غير مسجل. لتغييره اضغط «تعديل الرابط».'),
+      what === 'app' && unsure(it) && h('div', { class: 'warn' }, h('p', {}, 'هذا رابط التشغيل، ورابط التحميل غير مسجل. هل يحمّل المستخدم التطبيق من هذا الرابط؟'),
+        h('button', { class: 'btn sm', onclick: e => act(e.target, async () => { await put('sources', a, null, { kind: 'download', title: KINDS.download.label, url: it.url }); close(); }, 'تم اعتماد الرابط') }, 'نعم، اعتمده')),
       h('div', { class: 'row' },
         navigator.share ? h('button', { class: 'btn pri', onclick: send }, 'مشاركة') : h('a', { class: 'btn pri', href: 'https://wa.me/?text=' + encodeURIComponent(text + '\n' + it.url), target: '_blank', rel: 'noopener noreferrer' }, 'إرسال بواتساب'),
         h('button', { class: 'btn', onclick: copy }, 'نسخ الرابط'),

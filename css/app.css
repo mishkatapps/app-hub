@@ -108,3 +108,4 @@ dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{
 .sharebox{padding:22px;display:grid;gap:12px}.sharebox .url{direction:ltr;text-align:left;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 14px}
 @media(max-width:640px){.app .share{justify-content:flex-start}}
 .card .share .btn{flex:1 1 0;padding-inline:4px;gap:4px;white-space:nowrap}
+.sharebox .warn{margin:0;display:grid;gap:8px;justify-items:start}
