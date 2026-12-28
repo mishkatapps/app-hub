@@ -82,6 +82,7 @@ dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{
 .phase{margin-top:22px}.phase h3{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}.phase h3 .mut{font-weight:400}
 .step.done .t{font-weight:400;color:var(--mut)}.step.next{background:var(--soft)}.step.next .k{color:var(--pri);font-weight:600}.tpl{margin-top:20px}
 [hidden]{display:none!important}
+.mk{border-color:#c9a24e}.mk img{width:20px;height:20px}
 .row>h1.grow{min-width:max-content}.hero h1{min-width:0}
 .viewbar{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0}.viewbar .filters{margin:0}
 .views{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);margin-inline-start:auto}
@@ -101,3 +102,4 @@ dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{
 @media(max-width:700px){main{padding-bottom:36px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:14px 8px 10px}.card .ico{width:64px;height:64px}.card .nm{font-size:16px}.card .quick .btn{padding:4px 8px}}
 @media(max-width:640px){.top .who{display:none}.app{grid-template-columns:48px minmax(0,1fr)}.app .quick{grid-column:1/-1;justify-content:flex-start}.src{grid-template-columns:minmax(0,1fr)}dialog .two{grid-template-columns:1fr}main{padding-top:18px}.app,.src{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:480px){.row:has(>h1.grow){gap:8px}.row>h1.grow~.btn{padding-inline:10px;font-size:15px}.row>h1.grow{font-size:22px}}

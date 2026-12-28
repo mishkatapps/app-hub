@@ -504,7 +504,9 @@
     const miss = missing(a), src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
     return h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
   }
-  const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }));
+  // صفحة التطبيق في لوحة مدير مشكاة؛ اللوحة تختار التبويب الخاص إن وُجد. اسم النافذة ثابت حتى يُعاد استخدامها
+  const adminLink = (a, cls) => h('a', { class: cls, href: `../admin/#app=${a.id}`, target: 'mishkat-admin', 'aria-label': `صفحة «${a.name}» في لوحة مدير مشكاة` }, h('img', { src: 'icons/mishkat.svg', alt: '' }), 'صفحة المدير');
+  const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }), adminLink(a, 'btn sm mk'));
   const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), appFacts(a)), quickLinks(a));
   const appCard = a => h('article', { class: 'card' },
     h('a', { class: 'face', href: '#/app/' + a.id }, icon(a), h('span', { class: 'nm' }, a.name)), appFacts(a), quickLinks(a));
@@ -535,7 +537,7 @@
         h('div', { class: 'grow' }, h('h1', {}, a.name), a.name_en && h('div', { class: 'mut' }, h('bdi', {}, a.name_en)),
           h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, 'الإصدار ', h('bdi', {}, a.version))),
           a.description && h('p', {}, a.description)),
-        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
+        h('div', { class: 'row' }, adminLink(a, 'btn mk'), h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
       miss.length > 0 && !(tab === 'plan' && stepsOf(a.id).length) && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
         h('span', { class: 'row' }, CHECKS[k].add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, CHECKS[k].add) }, 'إضافة'),
           CHECKS[k].tab && CHECKS[k].tab !== tab && h('a', { class: 'btn sm', href: `#/app/${a.id}/${CHECKS[k].tab}` }, 'إضافة'),
