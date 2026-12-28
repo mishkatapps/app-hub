@@ -38,7 +38,7 @@
   };
 
   const root = document.getElementById('root');
-  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], steps: [], checks: [], checking: false, showDone: false, q: '', status: '' };
+  const state = { user: null, apps: [], sources: [], shots: [], tasks: [], changes: [], guides: [], steps: [], checks: [], checking: false, showDone: false, q: '', status: '', view: 'list' };
   let sb;
 
   /* ---------- أدوات ---------- */
@@ -53,6 +53,10 @@
     el.append(...kids.flat(Infinity).filter(x => x != null && x !== false));
     return el;
   }
+  // تفضيلات هذا الجهاز فقط؛ قد يمنع المتصفح التخزين
+  const recall = k => { try { return localStorage.getItem('hub-' + k); } catch { return null; } };
+  const remember = (k, v) => { try { localStorage.setItem('hub-' + k, v); } catch { /* لا يضر */ } };
+  state.view = recall('view') === 'cards' ? 'cards' : 'list';
   let toastTimer;
   function toast(msg) {
     const t = document.getElementById('toast');
@@ -173,7 +177,7 @@
       const rec = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)]));
       if (!rec.name) throw { userText: 'اكتب اسم التطبيق.' };
       if (a) Object.assign(a, await q(sb.from('hub_apps').update(rec).eq('id', a.id).select().single()));
-      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); sortApps(); location.hash = `#/app/${n.id}${withPlan ? '/plan' : ''}`;
+      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); sortApps(); go(`#/app/${n.id}${withPlan ? '/plan' : ''}`);
         // التطبيق حُفظ بالفعل: فشل الخطوات لا يعيد إنشاءه
         if (withPlan) { try { await addPlan(n); } catch (e) { render(); return toast('حُفظ التطبيق، لكن لم تُضف الخطوات. أضفها من «خطوات الإنشاء».'); } }
       }
@@ -218,7 +222,7 @@
       await q(sb.from('hub_apps').delete().eq('id', a.id));
       state.apps = state.apps.filter(x => x !== a);
       for (const l of ['sources', 'shots', 'tasks', 'changes', 'guides', 'steps']) state[l] = state[l].filter(x => x.app_id !== a.id);
-      location.hash = '#/';
+      go('#/');
     });
   }
 
@@ -456,15 +460,17 @@
   }
 
   /* ---------- الشاشات ---------- */
+  const brand = () => h('footer', { class: 'brand' }, h('img', { src: 'icons/mishkat.svg', alt: 'شعار مشكاة' }), h('div', {}, h('b', {}, 'مشكاة · ', h('bdi', {}, 'MISHKAT APPS')), h('div', {}, 'برمجيات نافعة للهاتف والحاسب')));
   const shell = (...kids) => [
     h('header', { class: 'top' }, h('div', {},
       h('a', { href: '#/' }, h('img', { src: 'icons/icon.svg', alt: '' }), 'مركز إدارة التطبيقات'),
       h('a', { class: 'nav', href: '#/tasks' }, 'الصيانة', state.tasks.some(isOpen) && h('b', {}, state.tasks.filter(isOpen).length)),
       h('span', { class: 'who' }, state.user.email), h('button', { onclick: () => sb.auth.signOut({ scope: 'local' }) }, 'خروج'))),
-    h('main', {}, ...kids)];
+    h('main', {}, ...kids), brand()];
 
   function listView() {
-    const list = h('div', { class: 'list' });
+    const list = h('div', {});
+    const views = h('div', { class: 'views', role: 'group', 'aria-label': 'طريقة العرض' });
     const filters = h('div', { class: 'filters', role: 'group', 'aria-label': 'تصفية حسب الحالة' });
     const fill = () => {
       const words = norm(state.q).split(/\s+/).filter(Boolean);
@@ -476,7 +482,10 @@
       const opts = [['', 'الكل', hit.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, hit.filter(a => a.status === k).length]).filter(o => o[2] || o[0] === state.status), ['!', 'بيانات ناقصة', need.length]];
       filters.replaceChildren(...opts.map(([k, l, n]) => h('button', { class: 'chip', 'aria-pressed': String(state.status === k), onclick: () => { state.status = k; fill(); } }, l, h('b', {}, n))));
       const shown = state.status === '!' ? need : hit.filter(a => !state.status || a.status === state.status);
-      list.replaceChildren(...(shown.length ? shown.map(appRow) : [h('div', { class: 'empty' }, state.apps.length ? 'لا توجد نتائج مطابقة.' : 'لا توجد تطبيقات بعد. ابدأ بإضافة أول تطبيق.')]));
+      const cards = state.view === 'cards' && shown.length > 0;
+      views.replaceChildren(...[['list', 'قائمة'], ['cards', 'كروت']].map(([k, l]) => h('button', { 'aria-pressed': String(state.view === k), onclick: () => { state.view = k; remember('view', k); fill(); } }, h('span', { class: 'vi v-' + k, 'aria-hidden': 'true' }), l)));
+      list.className = cards ? 'cards' : 'list';
+      list.replaceChildren(...(shown.length ? shown.map(cards ? appCard : appRow) : [h('div', { class: 'empty' }, state.apps.length ? 'لا توجد نتائج مطابقة.' : 'لا توجد تطبيقات بعد. ابدأ بإضافة أول تطبيق.')]));
     };
     fill();
     const appName = id => (state.apps.find(a => a.id === id) || {}).name;
@@ -487,17 +496,18 @@
         h('span', { class: 'mut' }, [appName(t.app_id), TKIND[t.kind], late(t) ? 'متأخرة' : t.priority === 'urgent' && 'عاجلة'].filter(Boolean).join(' · '))))), alerts.length > 4 && h('a', { href: '#/tasks' }, 'عرض الكل')),
       h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('a', { class: 'btn', href: '#/template' }, 'قالب الخطوات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
       h('div', { class: 'filters' }, h('input', { type: 'search', value: state.q, placeholder: 'ابحث بالاسم أو المستودع أو الحساب', 'aria-label': 'بحث', oninput: e => { state.q = e.target.value; fill(); } })),
-      filters, list,
+      h('div', { class: 'viewbar' }, filters, views), list,
       h('div', { class: 'row checks' }, h('span', { class: 'mut' }, checked ? 'آخر فحص للروابط: ' + new Date(checked).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }) : 'لم تُفحص الروابط بعد.'),
         h('button', { class: 'btn sm', disabled: state.checking, onclick: runChecks }, state.checking ? 'جارٍ الفحص…' : 'افحص الآن')));
   }
-  function appRow(a) {
+  function appFacts(a) {
     const miss = missing(a), src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
-    return h('div', { class: 'app' }, icon(a),
-      h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name),
-        h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')))),
-      h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = src.find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); })));
+    return h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
   }
+  const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }));
+  const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), appFacts(a)), quickLinks(a));
+  const appCard = a => h('article', { class: 'card' },
+    h('a', { class: 'face', href: '#/app/' + a.id }, icon(a), h('span', { class: 'nm' }, a.name)), appFacts(a), quickLinks(a));
 
   function appView(a, tab) {
     const order = Object.keys(KINDS), rank = k => (order.includes(k) ? order.indexOf(k) : 99);
@@ -516,7 +526,7 @@
     fillShots();
     if (tab === 'shots') sign(shots).then(fillShots).catch(e => toast(errText(e)));
     // اللصق يعمل من أي تبويب ثم ينتقل إلى الصور
-    pasteTarget = async files => { await upload(a, files, tab === 'shots' ? cat.value : 'app'); if (tab !== 'shots' && location.hash.startsWith('#/app/' + a.id)) location.hash = `#/app/${a.id}/shots`; };
+    pasteTarget = async files => { await upload(a, files, tab === 'shots' ? cat.value : 'app'); if (tab !== 'shots' && location.hash.startsWith('#/app/' + a.id)) go(`#/app/${a.id}/shots`); };
     const count = { sources: src.length, plan: stepsOf(a.id).filter(x => stepOpen(a, x)).length, work: of('tasks', a.id).filter(isOpen).length, log: of('changes', a.id).length, guide: of('guides', a.id).length, shots: shots.length };
 
     return shell(
@@ -560,14 +570,17 @@
     const tab = m && m[2] && Object.hasOwn(TABS, m[2]) ? m[2] : 'sources';
     root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : location.hash === '#/template' ? templateView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
   }
+  async function google(btn, queryParams) {
+    btn.disabled = true;
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams } });
+    if (error) login(errText(error));
+  }
   function login(msg) {
+    const mail = recall('mail');   // آخر حساب مالك دخل من هذا الجهاز
     root.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'icons/icon.svg', alt: '' }), h('h1', {}, 'مركز إدارة التطبيقات'),
       h('p', { class: 'mut' }, 'الدخول متاح لصاحب التطبيقات فقط.'),
-      h('button', { class: 'btn pri', onclick: async e => {
-        e.target.disabled = true;
-        const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
-        if (error) login(errText(error));
-      } }, 'الدخول بحساب جوجل'), msg && h('p', { class: 'err', role: 'alert' }, msg)));
+      mail && h('button', { class: 'btn pri', onclick: e => google(e.target, { login_hint: mail }) }, 'الدخول بحساب ', h('bdi', {}, mail)),
+      h('button', { class: 'btn' + (mail ? '' : ' pri'), onclick: e => google(e.target, { prompt: 'select_account' }) }, mail ? 'الدخول بحساب جوجل آخر' : 'الدخول بحساب جوجل'), msg && h('p', { class: 'err', role: 'alert' }, msg)), brand());
   }
   const sortApps = () => state.apps.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 
@@ -576,17 +589,74 @@
     try {
       if (!(await q(sb.rpc('is_app_owner')))) { await sb.auth.signOut({ scope: 'local' }); return login(`الحساب ${user.email || ''} غير مصرح له بالدخول.`); }
       const [apps, sources, shots, tasks, changes, guides, steps, checks] = await Promise.all(['hub_apps', 'hub_sources', 'hub_shots', 'hub_tasks', 'hub_changes', 'hub_guides', 'hub_steps'].map(t => q(sb.from(t).select('*').order('created_at'))).concat(q(sb.from('hub_checks').select('*'))));
-      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides, steps, checks }); sortApps(); render();
+      Object.assign(state, { user, apps, sources, shots, tasks, changes, guides, steps, checks }); sortApps(); remember('mail', user.email || ''); startNav(); render();
     } catch (e) {
       root.replaceChildren(h('div', { class: 'empty' }, h('p', {}, errText(e)), h('button', { class: 'btn', onclick: () => load(user) }, 'إعادة المحاولة')));
     }
   }
 
   sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'app-hub', flowType: 'pkce', detectSessionInUrl: true } });
-  // التنقل بين تبويبات التطبيق نفسه يبقي مكان الصفحة
-  const page = () => location.hash.split('/').slice(0, 3).join('/');
-  let lastPage = page();
-  addEventListener('hashchange', () => { const y = scrollY, same = page() === lastPage; lastPage = page(); render(); scrollTo(0, same ? y : 0); });
+  /* ---------- التنقل وزر الرجوع ---------- */
+  // السجل ثلاث درجات فقط: حارس ← الرئيسية ← شاشة داخلية. لذلك يعيد زر الرجوع إلى الرئيسية من أي شاشة، ولا يخرج من التطبيق.
+  const GUARD = 0, HOME = 1, INNER = 2;
+  const isHome = x => !/^#\/./.test(x);
+  const appOf = x => x.split('/').slice(0, 3).join('/');
+  const depth = () => (history.state || {}).hub;
+  let here = location.hash, homeY = 0;
+  history.scrollRestoration = 'manual';
+  function startNav() {
+    if (depth() == null) {
+      const target = location.hash;
+      history.replaceState({ hub: GUARD }, '', '#/');
+      history.pushState({ hub: HOME }, '', '#/');
+      if (!isHome(target)) history.pushState({ hub: INNER }, '', target);
+    }
+    here = location.hash;
+  }
+  function show() {
+    const from = here, y = scrollY;
+    here = location.hash;
+    if (isHome(from) && !isHome(here)) homeY = y;
+    render();
+    // تبويبات التطبيق نفسه تبقي مكان الصفحة، والرئيسية تعود إلى آخر موضع
+    scrollTo(0, isHome(here) ? homeY : appOf(from) === appOf(here) ? y : 0);
+  }
+  function go(to) {
+    if (to === location.hash) return;
+    if (isHome(to)) { if (depth() === INNER) history.back(); return; }
+    if (depth() === INNER) history.replaceState({ hub: INNER }, '', to); else history.pushState({ hub: INNER }, '', to);
+    show();
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href^="#/"]');
+    if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); go(a.getAttribute('href'));
+  });
+  addEventListener('popstate', () => {
+    if (!state.user) return;
+    if (depth() == null) history.replaceState({ hub: isHome(location.hash) ? HOME : INNER }, '');   // عنوان كُتب يدويًا
+    const open = [...document.querySelectorAll('dialog[open]')];
+    if (open.length && location.hash !== here) { open.forEach(d => d.close()); history.pushState({ hub: INNER }, '', here); return; }
+    if (depth() === GUARD) { history.pushState({ hub: HOME }, '', '#/'); if (open.length) open.forEach(d => d.close()); else toast('أنت في الشاشة الرئيسية'); return; }
+    show();
+  });
+
+  /* ---------- التحديث التلقائي ---------- */
+  // عند العودة إلى التطبيق: إن نُشر إصدار أحدث تُعاد الصفحة، ما لم تكن هناك نافذة مفتوحة أو رفع جارٍ
+  const verOf = t => (t.match(/js\/app\.js\?v=(\d+)/) || [])[1];
+  const mine = verOf(document.documentElement.innerHTML);
+  let lastLook = Date.now();
+  async function lookForUpdate() {
+    if (document.hidden || Date.now() - lastLook < 60e3) return;
+    lastLook = Date.now();
+    try {
+      const v = verOf(await (await fetch('./index.html', { cache: 'no-store' })).text());
+      if (Number(v) > Number(mine) && recall('tried') !== v && !uploading && !document.querySelector('dialog[open]')) { remember('tried', v); location.reload(); }
+    } catch { /* بلا إنترنت */ }
+  }
+  document.addEventListener('visibilitychange', lookForUpdate);
+  setInterval(lookForUpdate, 15 * 60e3);
+
   let current;
   sb.auth.onAuthStateChange((ev, session) => {
     const id = session ? session.user.id : null;
