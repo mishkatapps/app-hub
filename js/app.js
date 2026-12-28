@@ -18,6 +18,7 @@
     script: { label: 'Apps Script' },
     admin: { label: 'لوحة الإدارة' },
     download: { label: 'رابط التحميل' },
+    video: { label: 'فيديو الشرح' },
     store: { label: 'متجر التطبيقات' },
     hosting: { label: 'الاستضافة والنشر' },
     docs: { label: 'توثيق' },
@@ -504,9 +505,64 @@
     const miss = missing(a), src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
     return h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
   }
+  /* ---------- مشاركة رابط التطبيق وفيديو الشرح ---------- */
+  // فيديوهات منشورة على موقع مشكاة: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
+  const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q'], [/فرحة/, 't81nlTPsJI8']];
+  const SHARE = {
+    app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => `تطبيق «${a.name}»` },
+    video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح تطبيق «${a.name}»` },
+  };
+  // رابط التحميل أولًا، ثم المتجر، ثم رابط التشغيل
+  function shareOf(a, what) {
+    const src = srcOf(a.id);
+    for (const k of what === 'app' ? ['download', 'store', 'live'] : ['video']) { const s = src.find(x => x.kind === k && isWeb(x.url)); if (s) return { url: s.url, src: s }; }
+    const known = what === 'video' && VIDEOS.find(([n]) => n.test(a.name));
+    return known ? { url: 'https://youtu.be/' + known[1] } : null;
+  }
+  function youtube(url) {
+    let u; try { u = new URL(url); } catch { return null; }
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (host !== 'youtu.be' && host !== 'youtube.com') return null;
+    const id = host === 'youtu.be' ? u.pathname.slice(1).split('/')[0] : u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/) || [])[1];
+    if (/^[\w-]{11}$/.test(id || '')) return 'https://youtu.be/' + id;
+    return u.pathname === '/playlist' && u.searchParams.get('list') ? 'https://www.youtube.com/playlist?list=' + encodeURIComponent(u.searchParams.get('list')) : null;
+  }
+  function editShare(a, what) {
+    const cur = shareOf(a, what), video = what === 'video';
+    // رابط التشغيل يبقى كما هو: تعديل رابط المشاركة يُسجَّل كرابط تحميل مستقل
+    const rec = cur && cur.src && cur.src.kind !== 'live' ? cur.src : null;
+    dialog(video ? 'رابط فيديو الشرح' : 'رابط تحميل التطبيق', [
+      h('p', { class: 'mut' }, a.name),
+      field('الرابط', input('url', cur && cur.url, { type: 'url', required: true, pattern: 'https?://.*', class: 'ltr', placeholder: video ? 'https://youtu.be/…' : 'https://' }), video ? 'من يوتيوب: افتح الفيديو، ثم «مشاركة»، ثم «نسخ الرابط»، والصقه هنا.' : 'الصفحة أو الملف الذي يحمّل منه المستخدم التطبيق.'),
+    ], async v => {
+      const url = video ? youtube(v.url.trim()) : blank(v.url);
+      if (!url) throw { userText: video ? 'هذا ليس رابط فيديو من يوتيوب. انسخه من زر «مشاركة» في يوتيوب.' : 'اكتب الرابط.' };
+      await put('sources', a, rec, rec ? { url } : { kind: video ? 'video' : 'download', title: KINDS[video ? 'video' : 'download'].label, url });
+      render(); toast('تم الحفظ'); setTimeout(() => shareBox(a, what), 0);
+    });
+  }
+  function shareBox(a, what) {
+    const it = shareOf(a, what), w = SHARE[what];
+    if (!it) return editShare(a, what);
+    const text = w.text(a), close = () => d.close();
+    const copy = () => navigator.clipboard.writeText(it.url).then(() => { close(); toast('تم نسخ الرابط'); }, () => toast('تعذر النسخ'));
+    const send = () => navigator.share({ title: a.name, text, url: it.url }).then(close, e => { if (e.name !== 'AbortError') toast('تعذرت المشاركة. استخدم «نسخ الرابط».'); });
+    const d = h('dialog', { 'aria-label': w.head }, h('div', { class: 'sharebox' }, h('h2', {}, w.head), h('p', {}, a.name),
+      h('a', { class: 'url', href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.url),
+      what === 'app' && it.src.kind === 'live' && h('p', { class: 'mut' }, 'هذا رابط التشغيل، لأن رابط التحميل غير مسجل. لتغييره اضغط «تعديل الرابط».'),
+      h('div', { class: 'row' },
+        navigator.share ? h('button', { class: 'btn pri', onclick: send }, 'مشاركة') : h('a', { class: 'btn pri', href: 'https://wa.me/?text=' + encodeURIComponent(text + '\n' + it.url), target: '_blank', rel: 'noopener noreferrer' }, 'إرسال بواتساب'),
+        h('button', { class: 'btn', onclick: copy }, 'نسخ الرابط'),
+        h('button', { class: 'btn', onclick: () => { close(); editShare(a, what); } }, 'تعديل الرابط'),
+        h('button', { class: 'btn', onclick: close }, 'إغلاق'))));
+    d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  }
+  const shareRow = a => h('div', { class: 'share', role: 'group', 'aria-label': 'مشاركة' }, h('span', { class: 'mut' }, 'مشاركة:'),
+    Object.entries(SHARE).map(([k, w]) => { const has = shareOf(a, k); return h('button', { class: 'btn sm' + (has ? '' : ' none'), 'aria-label': (has ? w.head : 'إضافة ' + w.add) + ': ' + a.name, onclick: () => shareBox(a, k) }, has ? `${w.icon} ${w.name}` : `+ ${w.add}`); }));
+
   // صفحة التطبيق في لوحة مدير مشكاة؛ اللوحة تختار التبويب الخاص إن وُجد. اسم النافذة ثابت حتى يُعاد استخدامها
   const adminLink = (a, cls) => h('a', { class: cls, href: `../admin/#app=${a.id}`, target: 'mishkat-admin', 'aria-label': `صفحة «${a.name}» في لوحة مدير مشكاة` }, h('img', { src: 'icons/mishkat.svg', alt: '' }), 'صفحة المدير');
-  const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }), adminLink(a, 'btn sm mk'));
+  const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }), adminLink(a, 'btn sm mk'), shareRow(a));
   const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), appFacts(a)), quickLinks(a));
   const appCard = a => h('article', { class: 'card' },
     h('a', { class: 'face', href: '#/app/' + a.id }, icon(a), h('span', { class: 'nm' }, a.name)), appFacts(a), quickLinks(a));
@@ -536,7 +592,7 @@
       h('div', { class: 'hero' }, icon(a),
         h('div', { class: 'grow' }, h('h1', {}, a.name), a.name_en && h('div', { class: 'mut' }, h('bdi', {}, a.name_en)),
           h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, 'الإصدار ', h('bdi', {}, a.version))),
-          a.description && h('p', {}, a.description)),
+          a.description && h('p', {}, a.description), shareRow(a)),
         h('div', { class: 'row' }, adminLink(a, 'btn mk'), h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
       miss.length > 0 && !(tab === 'plan' && stepsOf(a.id).length) && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
         h('span', { class: 'row' }, CHECKS[k].add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, CHECKS[k].add) }, 'إضافة'),
