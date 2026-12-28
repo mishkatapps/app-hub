@@ -507,8 +507,9 @@
     return h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
   }
   /* ---------- مشاركة رابط التطبيق وفيديو الشرح ---------- */
-  // فيديوهات منشورة على موقع مشكاة: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
-  const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q'], [/فرحة/, 't81nlTPsJI8']];
+  // فيديوهات منشورة على موقع مشكاة [الاسم، العربي، الإنجليزي]: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
+  const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc', 'WapESAHdOtY'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q', '_V2fv6MDzPs'],
+    [/فرحة|(^|\s)وادي(\s|$)/, 't81nlTPsJI8', 'eWzVyhmPJx4']];   // وادي: فيديو «حيوانات فرحة» مؤقتًا حتى يُحدَّث
   // صفحات التحميل المنشورة (على موقع مشكاة ما لم يُكتب الرابط كاملًا): [اسم التطبيق، مصدر مسجل له، الصفحة]. رابط التحميل المسجل في المركز له الأولوية
   const PAGES = [[/المصحف/, /\/Quran-app\b/i, 'quran.html'], [/روض الذكر/, /\/rawd-azkar\b/i, 'rawd.html'], [/ثيمات/, /\/mishkat-live-themes\b/i, 'themes.html'],
     [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html'],
@@ -529,7 +530,7 @@
     }
     const own = pick('video'); if (own) return own;
     const known = VIDEOS.find(([n]) => n.test(a.name));
-    return known ? { url: 'https://youtu.be/' + known[1] } : null;
+    return known ? { url: 'https://youtu.be/' + known[1], en: known[2] && 'https://youtu.be/' + known[2] } : null;
   }
   // يحتاج مراجعة: لا رابط، أو رابط تشغيل لم يُؤكَّد أنه رابط التحميل. الأفكار والتطبيقات المتوقفة لا تُحسب
   const unsure = it => !!(it && it.src && it.src.kind === 'live' && !WEB_APPS.test(it.url));
@@ -556,14 +557,16 @@
       render(); toast('تم الحفظ'); setTimeout(() => shareBox(a, what), 0);
     });
   }
-  function shareBox(a, what) {
-    const it = shareOf(a, what), w = SHARE[what];
-    if (!it) return editShare(a, what);
+  function shareBox(a, what, english) {
+    const base = shareOf(a, what), w = SHARE[what];
+    if (!base) return editShare(a, what);
+    const it = english && base.en ? { ...base, url: base.en } : base;
     const text = w.text(a), close = () => d.close();
     const copy = () => navigator.clipboard.writeText(it.url).then(() => { close(); toast('تم نسخ الرابط'); }, () => toast('تعذر النسخ'));
     const send = () => navigator.share({ title: a.name, text, url: it.url }).then(close, e => { if (e.name !== 'AbortError') toast('تعذرت المشاركة. استخدم «نسخ الرابط».'); });
     const d = h('dialog', { 'aria-label': w.head }, h('div', { class: 'sharebox' }, h('h2', {}, w.head), h('p', {}, a.name),
       h('a', { class: 'url', href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.url),
+      base.en && h('div', { class: 'row', role: 'group', 'aria-label': 'لغة الفيديو' }, [['العربي', false], ['English', true]].map(([l, e]) => h('button', { class: 'chip', 'aria-pressed': String(!!english === e), onclick: () => { close(); shareBox(a, what, e); } }, l))),
       what === 'app' && unsure(it) && h('div', { class: 'warn' }, h('p', {}, 'هذا رابط التشغيل، ورابط التحميل غير مسجل. هل يحمّل المستخدم التطبيق من هذا الرابط؟'),
         h('button', { class: 'btn sm', onclick: e => act(e.target, async () => { await put('sources', a, null, { kind: 'download', title: KINDS.download.label, url: it.url }); close(); }, 'تم اعتماد الرابط') }, 'نعم، اعتمده')),
       h('div', { class: 'row' },
