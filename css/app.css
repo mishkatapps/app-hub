@@ -109,3 +109,6 @@ dialog label.check{display:flex;align-items:center;gap:10px;font-weight:400}.cb{
 @media(max-width:640px){.app .share{justify-content:flex-start}}
 .card .share .btn{flex:1 1 0;padding-inline:4px;gap:4px;white-space:nowrap}
 .sharebox .warn{margin:0;display:grid;gap:8px;justify-items:start}
+.goog{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap;border:1px solid var(--dev);color:var(--dev);border-radius:99px;padding-block:1px;padding-inline:4px 10px}
+.goog b,.gi{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--dev);color:var(--card);font:700 13px/1 Arial,sans-serif;flex:none}.goog.part{border-style:dashed}.goog.part b{background:none;color:var(--dev);box-shadow:inset 0 0 0 1.5px var(--dev)}
+.gi{margin-inline-end:6px;vertical-align:middle}.card>.row .goog{margin-bottom:2px}
