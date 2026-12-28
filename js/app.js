@@ -553,7 +553,7 @@
     [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html'],
     [/الريسيفر/, /\/receiver-hub\b/i, 'https://receiver-hub.mohammad-elshennawy.workers.dev/']];
   // تطبيقات ويب تُثبَّت من رابط التشغيل نفسه، فلا تحتاج إلى صفحة تحميل
-  const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control)(\/|$)/i;
+  const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control|aqar-platform\.pages\.dev)(\/|$)/i;
   const SHARE = {
     app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => `تطبيق «${a.name}»` },
     video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح تطبيق «${a.name}»` },
