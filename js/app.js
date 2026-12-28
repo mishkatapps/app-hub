@@ -159,6 +159,11 @@
   const select = (name, value, opts) => { const s = h('select', { name }, Object.entries(opts).map(([k, v]) => h('option', { value: k }, v))); s.value = value; return s; };
   const blank = v => (String(v || '').trim() || null);
 
+  async function setLogin(a, level) {
+    const rec = loginRec(a);
+    if (level === 'auto') { if (rec) { await q(sb.from('hub_sources').delete().eq('id', rec.id)); state.sources = state.sources.filter(x => x !== rec); } }
+    else if (!rec || rec.title !== GOOGLE[level]) await put('sources', a, rec, rec ? { title: GOOGLE[level] } : { kind: LOGIN, title: GOOGLE[level] });
+  }
   function editApp(a) {
     const plan = h('input', { type: 'checkbox', name: 'plan', class: 'cb', checked: true });
     dialog(a ? 'تعديل بيانات التطبيق' : 'إضافة تطبيق', [
@@ -170,15 +175,16 @@
         field('الاسم بالإنجليزية', input('name_en', a && a.name_en, { maxlength: 120, class: 'ltr' })),
         field('التصنيف', input('category', a && a.category, { maxlength: 60, list: 'cats' }))),
       h('datalist', { id: 'cats' }, [...new Set(state.apps.map(x => x.category).filter(Boolean))].map(c => h('option', { value: c }))),
+      field('الدخول بحساب جوجل', select('google', a && loginRec(a) ? googleOf(a).level : 'auto', { auto: 'تلقائي' + (a ? ` (${GOOGLE[loginAuto(a) ? loginAuto(a)[2] : 'none']})` : ''), must: 'نعم، الدخول بحساب جوجل', part: 'اختياري', none: 'لا' })),
       field('الوصف', area('description', a && a.description, { maxlength: 2000 })),
       field('رابط الأيقونة', input('icon_url', a && a.icon_url, { type: 'url', pattern: 'https://.*', class: 'ltr', placeholder: 'https://' }), 'اختياري. رابط صورة يبدأ بـ https'),
       field('ملاحظات', area('notes', a && a.notes, { maxlength: 10000 }), 'لا تكتب كلمات مرور أو مفاتيح سرية. اكتب مكان حفظها فقط.'),
       !a && stepsOf(null).length > 0 && h('label', { class: 'check' }, plan, 'أضف خطوات الإنشاء من القالب'),
-    ], async ({ plan: withPlan, ...v }) => {
+    ], async ({ plan: withPlan, google: login, ...v }) => {
       const rec = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, blank(x)]));
       if (!rec.name) throw { userText: 'اكتب اسم التطبيق.' };
-      if (a) Object.assign(a, await q(sb.from('hub_apps').update(rec).eq('id', a.id).select().single()));
-      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); sortApps(); go(`#/app/${n.id}${withPlan ? '/plan' : ''}`);
+      if (a) { Object.assign(a, await q(sb.from('hub_apps').update(rec).eq('id', a.id).select().single())); await setLogin(a, login); }
+      else { const n = await q(sb.from('hub_apps').insert(rec).select().single()); state.apps.push(n); sortApps(); try { await setLogin(n, login); } catch { /* يُضبط لاحقًا من «تعديل» */ } go(`#/app/${n.id}${withPlan ? '/plan' : ''}`);
         // التطبيق حُفظ بالفعل: فشل الخطوات لا يعيد إنشاءه
         if (withPlan) { try { await addPlan(n); } catch (e) { render(); return toast('حُفظ التطبيق، لكن لم تُضف الخطوات. أضفها من «خطوات الإنشاء».'); } }
       }
@@ -481,9 +487,10 @@
       });
       const need = hit.filter(a => missing(a).length);
       const opts = [['', 'الكل', hit.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, hit.filter(a => a.status === k).length]).filter(o => o[2] || o[0] === state.status), ['!', 'بيانات ناقصة', need.length],
+        ...[['g', 'دخول بجوجل', hit.filter(usesGoogle).length]].filter(o => o[2] || state.status === 'g'),
         ...[['?app', 'رابط التحميل للمراجعة'], ['?video', 'بلا فيديو']].map(([k, l]) => [k, l, hit.filter(a => review(a, k.slice(1))).length]).filter(o => o[2] || o[0] === state.status)];
-      filters.replaceChildren(...opts.map(([k, l, n]) => h('button', { class: 'chip', 'aria-pressed': String(state.status === k), onclick: () => { state.status = k; fill(); } }, l, h('b', {}, n))));
-      const shown = state.status === '!' ? need : state.status[0] === '?' ? hit.filter(a => review(a, state.status.slice(1))) : hit.filter(a => !state.status || a.status === state.status);
+      filters.replaceChildren(...opts.map(([k, l, n]) => h('button', { class: 'chip', 'aria-pressed': String(state.status === k), onclick: () => { state.status = k; fill(); } }, k === 'g' && h('span', { class: 'gi', 'aria-hidden': 'true' }, 'G'), l, h('b', {}, n))));
+      const shown = state.status === '!' ? need : state.status === 'g' ? hit.filter(usesGoogle) : state.status[0] === '?' ? hit.filter(a => review(a, state.status.slice(1))) : hit.filter(a => !state.status || a.status === state.status);
       const cards = state.view === 'cards' && shown.length > 0;
       views.replaceChildren(...[['list', 'قائمة'], ['cards', 'كروت']].map(([k, l]) => h('button', { 'aria-pressed': String(state.view === k), onclick: () => { state.view = k; remember('view', k); fill(); } }, h('span', { class: 'vi v-' + k, 'aria-hidden': 'true' }), l)));
       list.className = cards ? 'cards' : 'list';
@@ -504,8 +511,38 @@
   }
   function appFacts(a) {
     const miss = missing(a), src = srcOf(a.id), open = of('tasks', a.id).filter(isOpen), bugs = open.filter(t => t.kind === 'bug').length, edit = lastEdit(a.id), plan = stepsOf(a.id), todo = plan.filter(x => stepOpen(a, x)).length;
-    return h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
+    return h('div', { class: 'row' }, googleMark(a), status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, h('bdi', {}, a.version)), src.some(isDown) && h('span', { class: 'over' }, 'الرابط متعطل'), edit && h('span', { class: 'mut' }, 'آخر تعديل: ' + fmtDate(edit)), bugs > 0 && h('span', { class: 'over' }, `أعطال: ${bugs}`), open.length > bugs && h('span', { class: 'mut' }, `مهام: ${open.length - bugs}`), todo > 0 && h('span', { class: 'mut' }, `الخطوات: ${plan.length - todo} من ${plan.length}`), miss.length > 0 && h('span', { class: 'miss' }, 'ينقصه: ' + miss.map(k => CHECKS[k].short).join('، ')));
   }
+  /* ---------- الدخول بحساب جوجل ---------- */
+  // نتيجة مراجعة كود التطبيقات: [اسم التطبيق، رابط أو مستودع مسجل له، الدرجة، توضيح]. الاختيار المسجل من «تعديل» له الأولوية
+  const LOGIN = 'طريقة الدخول';
+  const GOOGLE = { must: 'الدخول بحساب جوجل', part: 'حساب جوجل اختياري', none: 'بلا حساب جوجل' };
+  const LOGINS = [
+    [/مركز (إ|ا)دارة التطبيقات/, /\/app-hub\b/i, 'must'],
+    [/لوحة (ال)?مدير/, /mishkatapps\.github\.io\/admin\b/i, 'must'],
+    [/ميزانية البيت/, /\/home-budget\b/i, 'must', 'للمدير فقط، وأفراد الأسرة ينضمون برمز دعوة.'],
+    [/دفتر البناء/, /mishkatapps(\.github\.io)?\/building\b/i, 'must'],
+    [/دفتر (ال)?(أ|ا)يام/, /mishkatapps(\.github\.io)?\/diary\b/i, 'must'],
+    [/كنترول/, /postgraduate-control\b/i, 'must'],
+    [/حساباتي|حسابات البنك|الحسابات البنكية/, /\/(mishkat-bank-accounts|hesabaty-visa-launcher)\b/i, 'must'],
+    [/بوابة الترفيه/, /mishkatapps\.github\.io\/fun\b/i, 'must', 'ثم موافقة الإدارة على طلب الدخول.'],
+    [/فرحة|(^|\s)وادي(\s|$)/, /vga-games(\.github\.io)?\/animals\b/i, 'part', 'لفتح كل الحيوانات والاشتراك.'],
+    [/(^|\s)هدف(\s|$)/, /\/hadaf-app\b/i, 'part', 'لحفظ الفرق والإعدادات بين الأجهزة.'],
+    [/(ا|أ)?ستوديو مشكاة/, /\/mishkat-studio\b/i, 'part'],
+  ];
+  const loginRec = a => srcOf(a.id).find(s => s.kind === LOGIN);
+  const loginAuto = a => LOGINS.find(([n, u]) => n.test(a.name) || srcOf(a.id).some(s => ['live', 'github'].includes(s.kind) && u.test(s.url || '')));
+  function googleOf(a) {
+    const rec = loginRec(a), own = rec && Object.keys(GOOGLE).find(k => GOOGLE[k] === rec.title), auto = loginAuto(a);
+    return own ? { level: own, note: auto && auto[2] === own ? auto[3] : '' } : auto ? { level: auto[2], note: auto[3] } : { level: 'none' };
+  }
+  const usesGoogle = a => googleOf(a).level !== 'none';
+  function googleMark(a, full) {
+    const { level, note } = googleOf(a);
+    if (level === 'none') return null;
+    return h('span', { class: 'goog ' + level, title: GOOGLE[level] + (note ? ' — ' + note : '') }, h('b', { 'aria-hidden': 'true' }, 'G'), full ? GOOGLE[level] : h('span', {}, level === 'must' ? 'دخول بجوجل' : 'جوجل اختياري'));
+  }
+
   /* ---------- مشاركة رابط التطبيق وفيديو الشرح ---------- */
   // فيديوهات منشورة على موقع مشكاة [الاسم، العربي، الإنجليزي]: تُستخدم تلقائيًا ما لم يُسجَّل للتطبيق رابط فيديو آخر
   const VIDEOS = [[/المصحف/, '8Di4xLEJswI'], [/روض الذكر/, 'hcKHRWntXLY'], [/ميزانية البيت/, 'YIo37Ic28cc', 'WapESAHdOtY'], [/كنترول/, 'tj_3VNG7Rus'], [/بوابة الترفيه/, '3j1bHCnIz1Q', '_V2fv6MDzPs'],
@@ -611,7 +648,7 @@
       h('div', { class: 'hero' }, icon(a),
         h('div', { class: 'grow' }, h('h1', {}, a.name), a.name_en && h('div', { class: 'mut' }, h('bdi', {}, a.name_en)),
           h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, 'الإصدار ', h('bdi', {}, a.version))),
-          a.description && h('p', {}, a.description), shareRow(a)),
+          a.description && h('p', {}, a.description), usesGoogle(a) && h('div', { class: 'row' }, googleMark(a, true), googleOf(a).note && h('span', { class: 'mut' }, googleOf(a).note)), shareRow(a)),
         h('div', { class: 'row' }, adminLink(a, 'btn mk'), h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
       miss.length > 0 && !(tab === 'plan' && stepsOf(a.id).length) && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
         h('span', { class: 'row' }, CHECKS[k].add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, CHECKS[k].add) }, 'إضافة'),
