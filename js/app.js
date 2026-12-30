@@ -554,7 +554,7 @@
     [/ملصقات/, /\/mishkat-stickers\b/i, 'stickers.html'], [/شبكتي|شبكة بيتي/, /\/shabakaty\b/i, 'shabakaty.html'],
     [/الريسيفر/, /\/receiver-hub\b/i, 'https://receiver-hub.mohammad-elshennawy.workers.dev/']];
   // تطبيقات ويب تُثبَّت من رابط التشغيل نفسه، فلا تحتاج إلى صفحة تحميل
-  const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control|aqar-platform\.pages\.dev|mohammadelshennawy-bit\.github\.io\/(surveys-portal|programs-portal))(\/|$)/i;
+  const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control|aqar-platform\.pages\.dev|mohammadelshennawy-bit\.github\.io\/(surveys-portal|programs-portal)|script\.google\.com\/macros)(\/|$)/i;
   const SHARE = {
     app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => (/استبيان/.test(a.name) ? '' : 'تطبيق ') + `«${a.name}»` },
     video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح ${/استبيان/.test(a.name) ? '' : 'تطبيق '}«${a.name}»` },
@@ -619,8 +619,8 @@
     Object.entries(SHARE).map(([k, w]) => { const has = shareOf(a, k); return h('button', { class: 'btn sm' + (has ? '' : ' none'), 'aria-label': (has ? w.head : 'إضافة ' + w.add) + ': ' + a.name, onclick: () => shareBox(a, k) }, has ? `${w.icon} ${w.name}` : `+ ${w.add}`); }));
 
   // صفحة التطبيق في لوحة مدير مشكاة؛ اللوحة تختار التبويب الخاص إن وُجد. اسم النافذة ثابت حتى يُعاد استخدامها
-  // الاستبيانات وبوابة البرامج لها صفحات مدير مستقلة: يفتحها الزر مباشرة من المصدر «لوحة الإدارة»
-  const ownAdmin = a => srcOf(a.id).find(s => s.kind === 'admin' && /^https:\/\/mohammadelshennawy-bit\.github\.io\/[\w-]+\/(sema\/)?admin\/?$/i.test(s.url || ''));
+  // الاستبيانات وبوابة البرامج وتقييم المقررات لها صفحات مدير مستقلة: يفتحها الزر مباشرة من المصدر «لوحة الإدارة»
+  const ownAdmin = a => srcOf(a.id).find(s => s.kind === 'admin' && /^https:\/\/(mohammadelshennawy-bit\.github\.io\/[\w-]+\/(sema\/)?admin\/?|script\.google\.com\/macros\/s\/[\w-]+\/exec\?page=admin)$/i.test(s.url || ''));
   const adminLink = (a, cls) => h('a', { class: cls, href: ownAdmin(a) ? ownAdmin(a).url : `../admin/#app=${a.id}`, target: ownAdmin(a) ? '_blank' : 'mishkat-admin', rel: ownAdmin(a) ? 'noopener noreferrer' : null, 'aria-label': ownAdmin(a) ? `صفحة مدير «${a.name}» (نافذة جديدة)` : `صفحة «${a.name}» في لوحة مدير مشكاة` }, h('img', { src: 'icons/mishkat.svg', alt: '' }), 'صفحة المدير');
   const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }), adminLink(a, 'btn sm mk'), shareRow(a));
   const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), appFacts(a)), quickLinks(a));
