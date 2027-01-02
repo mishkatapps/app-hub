@@ -510,7 +510,7 @@
     return shell(
       alerts.length + down.length > 0 && h('div', { class: 'warn first' }, h('h2', {}, `يحتاج انتباهك (${alerts.length + down.length})`), h('ul', {}, down.map(s => h('li', {}, h('a', { href: `#/app/${s.app_id}` }, kindLabel(s.kind) + ' لا يفتح'), h('span', { class: 'mut' }, [appName(s.app_id), 'منذ ' + fmtDate(checkOf(s).down_since)].join(' · ')))), alerts.slice(0, 4).map(t => h('li', {}, h('a', { href: `#/app/${t.app_id}/work` }, t.title),
         h('span', { class: 'mut' }, [appName(t.app_id), TKIND[t.kind], late(t) ? 'متأخرة' : t.priority === 'urgent' && 'عاجلة'].filter(Boolean).join(' · '))))), alerts.length > 4 && h('a', { href: '#/tasks' }, 'عرض الكل')),
-      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('a', { class: 'btn', href: '#/template' }, 'قالب الخطوات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
+      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'التطبيقات'), h('a', { class: 'btn', href: '#/order' }, 'ترتيب البطاقات'), h('a', { class: 'btn', href: '#/template' }, 'قالب الخطوات'), h('button', { class: 'btn pri', onclick: () => editApp() }, 'إضافة تطبيق')),
       h('div', { class: 'filters' }, h('input', { type: 'search', value: state.q, placeholder: 'ابحث بالاسم أو المستودع أو الحساب', 'aria-label': 'بحث', oninput: e => { state.q = e.target.value; fill(); } })),
       h('div', { class: 'viewbar' }, filters, views), list,
       h('div', { class: 'row checks' }, h('span', { class: 'mut' }, checked ? 'آخر فحص للروابط: ' + new Date(checked).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }) : 'لم تُفحص الروابط بعد.'),
@@ -696,7 +696,7 @@
     const m = location.hash.match(/^#\/app\/([\w-]+)(?:\/(\w+))?$/), a = m && state.apps.find(x => x.id === m[1]);
     document.title = (a ? fullName(a) + ' — ' : '') + 'مركز إدارة التطبيقات';
     const tab = m && m[2] && Object.hasOwn(TABS, m[2]) ? m[2] : 'sources';
-    root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : location.hash === '#/template' ? templateView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
+    root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : location.hash === '#/template' ? templateView() : location.hash === '#/order' ? orderView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
   }
   async function google(btn, queryParams) {
     btn.disabled = true;
@@ -710,7 +710,78 @@
       mail && h('button', { class: 'btn pri', onclick: e => google(e.target, { login_hint: mail }) }, 'الدخول بحساب ', h('bdi', {}, mail)),
       h('button', { class: 'btn' + (mail ? '' : ' pri'), onclick: e => google(e.target, { prompt: 'select_account' }) }, mail ? 'الدخول بحساب جوجل آخر' : 'الدخول بحساب جوجل'), msg && h('p', { class: 'err', role: 'alert' }, msg)), brand());
   }
-  const sortApps = () => state.apps.sort((a, b) => fullName(a).localeCompare(fullName(b), 'ar'));
+  /* ---------- ترتيب البطاقات ---------- */
+  // الترتيب محفوظ في العمود position. قبل تشغيل 006_position.sql يُحفظ على هذا الجهاز فقط
+  const hasPos = () => state.apps.some(a => 'position' in a);
+  const localOrder = () => { try { const o = JSON.parse(recall('order')); return Array.isArray(o) ? o : []; } catch { return []; } };
+  function sortApps() {
+    const db = state.apps.some(a => a.position != null), loc = localOrder();
+    const rank = a => { const i = db ? a.position : loc.indexOf(a.id); return i == null || i < 0 ? 1e9 : i; };
+    state.apps.sort((a, b) => rank(a) - rank(b) || fullName(a).localeCompare(fullName(b), 'ar'));
+    state.apps = units().flat();
+  }
+  // صفحات التطبيق الواحد تبقى معًا عند موضع أولاها
+  function units() {
+    const out = [], by = new Map();
+    for (const a of state.apps) { const g = a.subtitle && by.get(a.name); if (g) g.push(a); else { const n = [a]; out.push(n); if (a.subtitle) by.set(a.name, n); } }
+    return out;
+  }
+  let saving = Promise.resolve(), saveTimer;
+  const wait = t => { const el = document.getElementById('ordState'); if (el) el.textContent = t; };
+  function saveOrder(reset) {
+    wait('جارٍ الحفظ…'); clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saving = saving.then(async () => {
+      try {
+        const ids = state.apps.map(a => a.id);
+        if (!hasPos()) { remember('order', JSON.stringify(reset ? [] : ids)); return wait('حُفظ الترتيب على هذا الجهاز'); }
+        const ch = state.apps.map((a, i) => [a, reset ? null : i + 1]).filter(([a, n]) => a.position !== n);
+        const done = await Promise.allSettled(ch.map(async ([a, n]) => { await q(sb.from('hub_apps').update({ position: n }).eq('id', a.id).select('id').single()); a.position = n; }));
+        const bad = done.find(d => d.status === 'rejected'); if (bad) throw bad.reason;
+        wait('حُفظ الترتيب');
+      } catch (e) { wait('لم يُحفظ الترتيب'); toast(errText(e)); }
+    }); }, 500);
+  }
+  function orderView() {
+    let U = units();
+    const list = h('div', { class: 'list ord' });
+    const keep = () => { state.apps = U.flat(); saveOrder(); };
+    const fill = focus => { list.replaceChildren(...U.map(row)); if (focus) { const b = list.querySelector(`[data-b="${focus}"]`); if (b) b.focus(); } };
+    const move = (i, j, key) => { j = Math.max(0, Math.min(U.length - 1, j)); if (i === j) return; U.splice(j, 0, ...U.splice(i, 1)); keep(); fill(key); };
+    const btn = (key, label, text, off, on) => h('button', { class: 'btn sm', 'data-b': key, 'aria-label': label, title: label, disabled: off, onclick: on }, text);
+    function row(g, i) {
+      const a = g[0], n = g.length > 1 ? a.name : fullName(a), id = a.id;
+      const grip = h('span', { class: 'grip', 'aria-hidden': 'true', title: 'اسحب لتغيير المكان' }, '⠿');
+      const el = h('div', { class: 'ordrow' }, grip, h('span', { class: 'no' }, i + 1), icon(a),
+        h('div', { class: 'grow' }, h('div', { class: 'nm' }, n), g.length > 1 && h('div', { class: 'mut' }, `${g.length} صفحات تظهر معًا`)),
+        h('div', { class: 'row' }, btn('t' + id, 'إلى الأول: ' + n, '⤒', !i, () => move(i, 0, 'd' + id)), btn('u' + id, 'رفع: ' + n, '↑', !i, () => move(i, i - 1, (i === 1 ? 'd' : 'u') + id)), btn('d' + id, 'خفض: ' + n, '↓', i === U.length - 1, () => move(i, i + 1, (i === U.length - 2 ? 'u' : 'd') + id))),
+        g.length > 1 && h('div', { class: 'subs' }, g.map((x, k) => h('div', {}, h('span', { class: 'grow' }, x.subtitle),
+          btn('su' + x.id, 'رفع: ' + x.subtitle, '↑', !k, () => swap(g, k, k - 1, x)), btn('sd' + x.id, 'خفض: ' + x.subtitle, '↓', k === g.length - 1, () => swap(g, k, k + 1, x))))));
+      grip.addEventListener('pointerdown', e => drag(e, el, grip));
+      return el;
+    }
+    function swap(g, k, j, x) { [g[k], g[j]] = [g[j], g[k]]; keep(); fill((j < k ? (j ? 'su' : 'sd') : (j < g.length - 1 ? 'sd' : 'su')) + x.id); }
+    function drag(e, el, grip) {
+      if (e.button) return; e.preventDefault();
+      const from = [...list.children].indexOf(el); let y = e.clientY, on = true;
+      grip.setPointerCapture(e.pointerId); el.classList.add('drag');
+      // نحرّك الصفوف الأخرى حول الصف الممسوك، لأن نقله هو يُفقد المتصفح الإمساك به
+      const place = () => {
+        const mid = o => { const r = o.getBoundingClientRect(); return r.top + r.height / 2; };
+        while (el.nextElementSibling && y > mid(el.nextElementSibling)) el.before(el.nextElementSibling);
+        while (el.previousElementSibling && y < mid(el.previousElementSibling)) el.after(el.previousElementSibling);
+      };
+      const step = () => { if (!on) return; const d = y < 90 ? -12 : y > innerHeight - 90 ? 12 : 0; if (d) { scrollBy(0, d); place(); } requestAnimationFrame(step); };
+      const mv = v => { y = v.clientY; place(); };
+      const end = v => { on = false; grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+        const to = [...list.children].indexOf(el); if (v.type === 'pointerup' && to !== from) { U.splice(to, 0, ...U.splice(from, 1)); keep(); } fill(); };
+      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end); step();
+    }
+    fill();
+    return shell(h('a', { class: 'back', href: '#/' }, '→ كل التطبيقات'),
+      h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'ترتيب التطبيقات'), h('button', { class: 'btn', onclick: () => { state.apps.sort((a, b) => fullName(a).localeCompare(fullName(b), 'ar')); U = units(); state.apps = U.flat(); saveOrder(true); fill(); } }, 'ترتيب أبجدي')),
+      h('p', { class: 'mut' }, 'اسحب ⠿ أو استخدم الأسهم. الترتيب نفسه يظهر في القائمة والكروت، ويُحفظ تلقائيًا.'),
+      h('p', { class: 'up', id: 'ordState', role: 'status' }), list);
+  }
 
   async function load(user) {
     root.replaceChildren(h('p', { class: 'boot' }, 'جارٍ التحميل…'));
