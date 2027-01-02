@@ -136,6 +136,10 @@
     return box;
   }
   const status = a => h('span', { class: 'st ' + a.status }, STATUS[a.status]);
+  // صفحات التطبيق الواحد تحمل الاسم نفسه، ويميّزها السطر الثاني. fullName حيث يظهر الاسم وحده
+  const fullName = a => a.name + (a.subtitle ? ' - ' + a.subtitle : '');
+  const nameLines = a => [h('span', { class: 'nm' }, a.name), a.subtitle && h('span', { class: 'sub' }, a.subtitle)];
+  const whenUse = a => a.use_when && h('p', { class: 'use' }, h('b', {}, 'متى تُستخدم؟ '), a.use_when);
 
   /* ---------- نوافذ ---------- */
   function dialog(title, fields, onSave, saveLabel = 'حفظ', danger = false) {
@@ -168,6 +172,9 @@
     const plan = h('input', { type: 'checkbox', name: 'plan', class: 'cb', checked: true });
     dialog(a ? 'تعديل بيانات التطبيق' : 'إضافة تطبيق', [
       field('اسم التطبيق', input('name', a && a.name, { required: true, maxlength: 120 })),
+      // الحقلان موجودان بعد تشغيل 005_subtitle.sql
+      state.apps.some(x => 'subtitle' in x) && [field('السطر الثاني', input('subtitle', a && a.subtitle, { maxlength: 120 }), 'اختياري. يميّز صفحات التطبيق الواحد، مثل: استبيان الطلاب.'),
+        field('متى تُستخدم؟', area('use_when', a && a.use_when, { maxlength: 300 }))],
       h('div', { class: 'two' },
         field('الحالة', select('status', a ? a.status : 'idea', STATUS)),
         field('الإصدار', input('version', a && a.version, { maxlength: 40, class: 'ltr', placeholder: '1.0.0' }))),
@@ -224,7 +231,7 @@
 
   function deleteApp(a) {
     const n = srcOf(a.id).length, m = shotsOf(a.id).length, w = of('tasks', a.id).length + of('changes', a.id).length + of('guides', a.id).length;
-    confirmDelete(`حذف «${a.name}»؟`, `سيُحذف سجل التطبيق هنا مع مصادره (${n}) وصوره (${m}) وسجلات الصيانة (${w}). المستودعات والملفات الأصلية لن تتأثر.`, async () => {
+    confirmDelete(`حذف «${fullName(a)}»؟`, `سيُحذف سجل التطبيق هنا مع مصادره (${n}) وصوره (${m}) وسجلات الصيانة (${w}). المستودعات والملفات الأصلية لن تتأثر.`, async () => {
       await removeFiles(shotsOf(a.id).map(s => s.path));
       await q(sb.from('hub_apps').delete().eq('id', a.id));
       state.apps = state.apps.filter(x => x !== a);
@@ -296,7 +303,7 @@
     return h('div', { class: 'src task' + (isOpen(t) ? '' : ' done') },
       h('div', { class: 'grow' },
         h('div', { class: 'row tags' }, h('span', { class: 'tag ' + t.kind }, TKIND[t.kind]), isOpen(t) && t.priority !== 'normal' && h('span', { class: 'tag ' + t.priority }, PRIO[t.priority]),
-          t.status === 'doing' && h('span', { class: 'tag doing' }, TSTAT.doing), withApp && app && h('a', { href: `#/app/${app.id}/work` }, app.name)),
+          t.status === 'doing' && h('span', { class: 'tag doing' }, TSTAT.doing), withApp && app && h('a', { href: `#/app/${app.id}/work` }, fullName(app))),
         h('div', { class: 't' }, t.title),
         isOpen(t) ? t.due_on && h('div', { class: late(t) ? 'over' : 'mut' }, (late(t) ? 'متأخرة منذ ' : 'الموعد: ') + fmtDate(t.due_on)) : t.done_at && h('div', { class: 'mut' }, 'انتهت: ' + fmtDate(t.done_at)),
         t.details && h('p', { class: 'mut' }, t.details)),
@@ -378,7 +385,7 @@
   // نص جاهز يُلصق في محادثة جديدة لبدء العمل على التطبيق
   function brief(a) {
     const steps = stepsOf(a.id), left = steps.filter(x => stepOpen(a, x)), src = srcOf(a.id);
-    return [`أريد العمل على تطبيق «${a.name}»${a.name_en ? ` (${a.name_en})` : ''}.`, a.description && `الوصف: ${a.description}`, a.version && `الإصدار الحالي: ${a.version}`, a.notes && `ملاحظات: ${a.notes}`,
+    return [`أريد العمل على تطبيق «${fullName(a)}»${a.name_en ? ` (${a.name_en})` : ''}.`, a.description && `الوصف: ${a.description}`, a.version && `الإصدار الحالي: ${a.version}`, a.notes && `ملاحظات: ${a.notes}`,
       src.length && 'المصادر:\n' + src.map(s => `- ${kindLabel(s.kind)}: ${[s.title, s.url].filter(Boolean).join(' — ')}`).join('\n'),
       left.length && 'الخطوات الباقية بالترتيب:\n' + left.map(x => `- [${x.phase}] ${x.title}${x.details ? `: ${x.details}` : ''}`).join('\n'),
       'ابدأ بأول خطوة باقية، واشرح لي بالعربية البسيطة، ولا تطلب مني كلمات سر في المحادثة.'].filter(Boolean).join('\n\n');
@@ -482,7 +489,7 @@
     const fill = () => {
       const words = norm(state.q).split(/\s+/).filter(Boolean);
       const hit = state.apps.filter(a => {
-        const hay = norm([a.name, a.name_en, a.description, a.category, a.notes, ...srcOf(a.id).flatMap(s => [s.title, s.url, s.account, kindLabel(s.kind)])].join(' '));
+        const hay = norm([a.name, a.subtitle, a.use_when, a.name_en, a.description, a.category, a.notes, ...srcOf(a.id).flatMap(s => [s.title, s.url, s.account, kindLabel(s.kind)])].join(' '));
         return words.every(w => hay.includes(w));
       });
       const need = hit.filter(a => missing(a).length);
@@ -494,10 +501,10 @@
       const cards = state.view === 'cards' && shown.length > 0;
       views.replaceChildren(...[['list', 'قائمة'], ['cards', 'كروت']].map(([k, l]) => h('button', { 'aria-pressed': String(state.view === k), onclick: () => { state.view = k; remember('view', k); fill(); } }, h('span', { class: 'vi v-' + k, 'aria-hidden': 'true' }), l)));
       list.className = cards ? 'cards' : 'list';
-      list.replaceChildren(...(shown.length ? shown.map(cards ? appCard : appRow) : [h('div', { class: 'empty' }, state.apps.length ? 'لا توجد نتائج مطابقة.' : 'لا توجد تطبيقات بعد. ابدأ بإضافة أول تطبيق.')]));
+      list.replaceChildren(...(shown.length ? cards ? cardsOf(shown) : shown.map(appRow) : [h('div', { class: 'empty' }, state.apps.length ? 'لا توجد نتائج مطابقة.' : 'لا توجد تطبيقات بعد. ابدأ بإضافة أول تطبيق.')]));
     };
     fill();
-    const appName = id => (state.apps.find(a => a.id === id) || {}).name;
+    const appName = id => { const a = state.apps.find(x => x.id === id); return a && fullName(a); };
     const down = state.sources.filter(s => isDown(s) && (state.apps.find(a => a.id === s.app_id) || {}).status !== 'stopped');
     const alerts = state.tasks.filter(hot).sort(byUrgency), checked = state.checks.map(c => c.checked_at).filter(Boolean).sort().pop();
     return shell(
@@ -556,8 +563,8 @@
   // تطبيقات ويب تُثبَّت من رابط التشغيل نفسه، فلا تحتاج إلى صفحة تحميل
   const WEB_APPS = /^https:\/\/(mishkatapps\.github\.io\/(home-budget|building|diary|mishkat-studio|hadaf-app|fun|programs|control)|vga-games\.github\.io|studyplanmang2026-star\.github\.io\/Postgraduate-Control|aqar-platform\.pages\.dev|mohammadelshennawy-bit\.github\.io\/(surveys-portal|programs-portal)|script\.google\.com\/macros)(\/|$)/i;
   const SHARE = {
-    app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => (/استبيان/.test(a.name) ? '' : 'تطبيق ') + `«${a.name}»` },
-    video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح ${/استبيان/.test(a.name) ? '' : 'تطبيق '}«${a.name}»` },
+    app: { name: 'التطبيق', icon: '📲', head: 'مشاركة رابط التطبيق', add: 'رابط التطبيق', text: a => (/استبيان/.test(a.name) ? '' : 'تطبيق ') + `«${fullName(a)}»` },
+    video: { name: 'الفيديو', icon: '▶', head: 'مشاركة فيديو الشرح', add: 'فيديو', text: a => `فيديو شرح ${/استبيان/.test(a.name) ? '' : 'تطبيق '}«${fullName(a)}»` },
   };
   // رابط التحميل أولًا، ثم المتجر، ثم رابط التشغيل
   function shareOf(a, what) {
@@ -587,7 +594,7 @@
     // رابط التشغيل يبقى كما هو: تعديل رابط المشاركة يُسجَّل كرابط تحميل مستقل
     const rec = cur && cur.src && cur.src.kind !== 'live' ? cur.src : null;
     dialog(video ? 'رابط فيديو الشرح' : 'رابط تحميل التطبيق', [
-      h('p', { class: 'mut' }, a.name),
+      h('p', { class: 'mut' }, fullName(a)),
       field('الرابط', input('url', cur && cur.url, { type: 'url', required: true, pattern: 'https?://.*', class: 'ltr', placeholder: video ? 'https://youtu.be/…' : 'https://' }), video ? 'من يوتيوب: افتح الفيديو، ثم «مشاركة»، ثم «نسخ الرابط»، والصقه هنا.' : 'الصفحة أو الملف الذي يحمّل منه المستخدم التطبيق.'),
     ], async v => {
       const url = video ? youtube(v.url.trim()) : blank(v.url);
@@ -602,8 +609,8 @@
     const it = english && base.en ? { ...base, url: base.en } : base;
     const text = w.text(a), close = () => d.close();
     const copy = () => navigator.clipboard.writeText(it.url).then(() => { close(); toast('تم نسخ الرابط'); }, () => toast('تعذر النسخ'));
-    const send = () => navigator.share({ title: a.name, text, url: it.url }).then(close, e => { if (e.name !== 'AbortError') toast('تعذرت المشاركة. استخدم «نسخ الرابط».'); });
-    const d = h('dialog', { 'aria-label': w.head }, h('div', { class: 'sharebox' }, h('h2', {}, w.head), h('p', {}, a.name),
+    const send = () => navigator.share({ title: fullName(a), text, url: it.url }).then(close, e => { if (e.name !== 'AbortError') toast('تعذرت المشاركة. استخدم «نسخ الرابط».'); });
+    const d = h('dialog', { 'aria-label': w.head }, h('div', { class: 'sharebox' }, h('h2', {}, w.head), h('p', {}, fullName(a)), whenUse(a),
       h('a', { class: 'url', href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.url),
       base.en && h('div', { class: 'row', role: 'group', 'aria-label': 'لغة الفيديو' }, [['العربي', false], ['English', true]].map(([l, e]) => h('button', { class: 'chip', 'aria-pressed': String(!!english === e), onclick: () => { close(); shareBox(a, what, e); } }, l))),
       what === 'app' && unsure(it) && h('div', { class: 'warn' }, h('p', {}, 'هذا رابط التشغيل، ورابط التحميل غير مسجل. هل يحمّل المستخدم التطبيق من هذا الرابط؟'),
@@ -616,16 +623,19 @@
     d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   }
   const shareRow = a => h('div', { class: 'share', role: 'group', 'aria-label': 'مشاركة' }, h('span', { class: 'mut' }, 'مشاركة:'),
-    Object.entries(SHARE).map(([k, w]) => { const has = shareOf(a, k); return h('button', { class: 'btn sm' + (has ? '' : ' none'), 'aria-label': (has ? w.head : 'إضافة ' + w.add) + ': ' + a.name, onclick: () => shareBox(a, k) }, has ? `${w.icon} ${w.name}` : `+ ${w.add}`); }));
+    Object.entries(SHARE).map(([k, w]) => { const has = shareOf(a, k); return h('button', { class: 'btn sm' + (has ? '' : ' none'), 'aria-label': (has ? w.head : 'إضافة ' + w.add) + ': ' + fullName(a), onclick: () => shareBox(a, k) }, has ? `${w.icon} ${w.name}` : `+ ${w.add}`); }));
 
   // صفحة التطبيق في لوحة مدير مشكاة؛ اللوحة تختار التبويب الخاص إن وُجد. اسم النافذة ثابت حتى يُعاد استخدامها
   // الاستبيانات وبوابة البرامج وتقييم المقررات لها صفحات مدير مستقلة: يفتحها الزر مباشرة من المصدر «لوحة الإدارة»
   const ownAdmin = a => srcOf(a.id).find(s => s.kind === 'admin' && /^https:\/\/(mohammadelshennawy-bit\.github\.io\/[\w-]+\/(sema\/)?admin\/?|script\.google\.com\/macros\/s\/[\w-]+\/exec\?page=admin)$/i.test(s.url || ''));
-  const adminLink = (a, cls) => h('a', { class: cls, href: ownAdmin(a) ? ownAdmin(a).url : `../admin/#app=${a.id}`, target: ownAdmin(a) ? '_blank' : 'mishkat-admin', rel: ownAdmin(a) ? 'noopener noreferrer' : null, 'aria-label': ownAdmin(a) ? `صفحة مدير «${a.name}» (نافذة جديدة)` : `صفحة «${a.name}» في لوحة مدير مشكاة` }, h('img', { src: 'icons/mishkat.svg', alt: '' }), 'صفحة المدير');
+  const adminLink = (a, cls) => h('a', { class: cls, href: ownAdmin(a) ? ownAdmin(a).url : `../admin/#app=${a.id}`, target: ownAdmin(a) ? '_blank' : 'mishkat-admin', rel: ownAdmin(a) ? 'noopener noreferrer' : null, 'aria-label': ownAdmin(a) ? `صفحة مدير «${fullName(a)}» (نافذة جديدة)` : `صفحة «${fullName(a)}» في لوحة مدير مشكاة` }, h('img', { src: 'icons/mishkat.svg', alt: '' }), 'صفحة المدير');
   const quickLinks = a => h('div', { class: 'quick' }, Object.entries(KINDS).filter(([, v]) => v.short).map(([k, v]) => { const s = srcOf(a.id).find(x => x.kind === k && isWeb(x.url)); return s && link(s, v.short, 'btn sm'); }), adminLink(a, 'btn sm mk'), shareRow(a));
-  const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), appFacts(a)), quickLinks(a));
+  const appRow = a => h('div', { class: 'app' }, icon(a), h('div', {}, h('a', { class: 'nm', href: '#/app/' + a.id }, a.name), a.subtitle && h('div', { class: 'sub' }, a.subtitle), appFacts(a), whenUse(a)), quickLinks(a));
+  // صفحات التطبيق الواحد تُجمع في صف واحد، والبطاقات التالية تملأ الفراغ قبلها
+  const cardsOf = list => list.reduce((out, a) => { const g = out[out.length - 1]; if (a.subtitle && g && g[0].subtitle && g[0].name === a.name) g.push(a); else out.push([a]); return out; }, [])
+    .map(g => (g.length > 1 ? h('div', { class: 'grp' }, g.map(a => appCard(a))) : appCard(g[0])));
   const appCard = a => h('article', { class: 'card' },
-    h('a', { class: 'face', href: '#/app/' + a.id }, icon(a), h('span', { class: 'nm' }, a.name)), appFacts(a), quickLinks(a));
+    h('a', { class: 'face', href: '#/app/' + a.id }, icon(a), nameLines(a)), appFacts(a), whenUse(a), quickLinks(a));
 
   function appView(a, tab) {
     const order = Object.keys(KINDS), rank = k => (order.includes(k) ? order.indexOf(k) : 99);
@@ -650,9 +660,9 @@
     return shell(
       h('a', { class: 'back', href: '#/' }, '→ كل التطبيقات'),
       h('div', { class: 'hero' }, icon(a),
-        h('div', { class: 'grow' }, h('h1', {}, a.name), a.name_en && h('div', { class: 'mut' }, h('bdi', {}, a.name_en)),
+        h('div', { class: 'grow' }, h('h1', {}, a.name), a.subtitle && h('div', { class: 'sub' }, a.subtitle), a.name_en && h('div', { class: 'mut' }, h('bdi', {}, a.name_en)),
           h('div', { class: 'row' }, status(a), a.category && h('span', { class: 'mut' }, a.category), a.version && h('span', { class: 'mut' }, 'الإصدار ', h('bdi', {}, a.version))),
-          a.description && h('p', {}, a.description), usesGoogle(a) && h('div', { class: 'row' }, googleMark(a, true), googleOf(a).note && h('span', { class: 'mut' }, googleOf(a).note)), shareRow(a)),
+          a.description && h('p', {}, a.description), whenUse(a), usesGoogle(a) && h('div', { class: 'row' }, googleMark(a, true), googleOf(a).note && h('span', { class: 'mut' }, googleOf(a).note)), shareRow(a)),
         h('div', { class: 'row' }, adminLink(a, 'btn mk'), h('button', { class: 'btn', onclick: () => editApp(a) }, 'تعديل'), h('button', { class: 'btn bad', onclick: () => deleteApp(a) }, 'حذف'))),
       miss.length > 0 && !(tab === 'plan' && stepsOf(a.id).length) && h('div', { class: 'warn' }, h('h2', {}, 'بيانات ناقصة'), h('ul', {}, miss.map(k => h('li', {}, CHECKS[k].text,
         h('span', { class: 'row' }, CHECKS[k].add && h('button', { class: 'btn sm', onclick: () => editSource(a, null, CHECKS[k].add) }, 'إضافة'),
@@ -684,7 +694,7 @@
     if (!state.user) return;
     pasteTarget = null;
     const m = location.hash.match(/^#\/app\/([\w-]+)(?:\/(\w+))?$/), a = m && state.apps.find(x => x.id === m[1]);
-    document.title = (a ? a.name + ' — ' : '') + 'مركز إدارة التطبيقات';
+    document.title = (a ? fullName(a) + ' — ' : '') + 'مركز إدارة التطبيقات';
     const tab = m && m[2] && Object.hasOwn(TABS, m[2]) ? m[2] : 'sources';
     root.replaceChildren(...(a ? appView(a, tab) : location.hash === '#/tasks' ? tasksView() : location.hash === '#/template' ? templateView() : m ? shell(h('div', { class: 'empty' }, 'هذا التطبيق غير موجود. ', h('a', { href: '#/' }, 'كل التطبيقات'))) : listView()));
   }
@@ -700,7 +710,7 @@
       mail && h('button', { class: 'btn pri', onclick: e => google(e.target, { login_hint: mail }) }, 'الدخول بحساب ', h('bdi', {}, mail)),
       h('button', { class: 'btn' + (mail ? '' : ' pri'), onclick: e => google(e.target, { prompt: 'select_account' }) }, mail ? 'الدخول بحساب جوجل آخر' : 'الدخول بحساب جوجل'), msg && h('p', { class: 'err', role: 'alert' }, msg)), brand());
   }
-  const sortApps = () => state.apps.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const sortApps = () => state.apps.sort((a, b) => fullName(a).localeCompare(fullName(b), 'ar'));
 
   async function load(user) {
     root.replaceChildren(h('p', { class: 'boot' }, 'جارٍ التحميل…'));
