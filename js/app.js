@@ -130,8 +130,10 @@
 
   function icon(a) {
     const letter = [...a.name.trim()][0] || '؟';
-    const box = h('span', { class: 'ico', 'aria-hidden': 'true' });
-    if (a.icon_url) box.append(h('img', { src: a.icon_url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: () => box.replaceChildren(letter) }));
+    // أيقونات دائرية خارجها شفاف: تظهر بلا مربع خلفها ولا قص للأركان
+    const clear = /\/icons\/survey-(sema|stu|emp)-192\.png$|^https:\/\/esri-usc\.github\.io\/img\/icon-192\.png$/.test(a.icon_url || '');
+    const box = h('span', { class: 'ico' + (clear ? ' clear' : ''), 'aria-hidden': 'true' });
+    if (a.icon_url) box.append(h('img', { src: a.icon_url + (clear ? '?v=2' : ''), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: () => box.replaceChildren(letter) }));
     else box.append(letter);
     return box;
   }
