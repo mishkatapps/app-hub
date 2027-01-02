@@ -131,9 +131,9 @@
   function icon(a) {
     const letter = [...a.name.trim()][0] || '؟';
     // أيقونات دائرية خارجها شفاف: تظهر بلا مربع خلفها ولا قص للأركان
-    const clear = /\/icons\/survey-(sema|stu|emp)-192\.png$|^https:\/\/esri-usc\.github\.io\/img\/icon-192\.png$/.test(a.icon_url || '');
+    const clear = /\/icons\/survey-(sema|stu|emp)-192\.png$|^https:\/\/esri-usc\.github\.io\/img\/icon-192\.png$|^https:\/\/survey-form-builder\.vercel\.app\/pwa-192x192\.png$/.test(a.icon_url || '');
     const box = h('span', { class: 'ico' + (clear ? ' clear' : ''), 'aria-hidden': 'true' });
-    if (a.icon_url) box.append(h('img', { src: a.icon_url + (clear ? '?v=2' : ''), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: () => box.replaceChildren(letter) }));
+    if (a.icon_url) box.append(h('img', { src: a.icon_url + (clear ? '?v=3' : ''), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: () => box.replaceChildren(letter) }));
     else box.append(letter);
     return box;
   }
